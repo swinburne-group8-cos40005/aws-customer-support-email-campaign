@@ -1,6 +1,13 @@
+import {
+  AuthenticationDetails,
+  CognitoUser,
+  CognitoUserAttribute,
+  CognitoUserPool,
+  type CognitoUserSession,
+} from "amazon-cognito-identity-js"
 import { config } from "@/lib/config"
 
-type CognitoTokenSet = {
+type TokenSet = {
   accessToken: string
   idToken: string
   refreshToken: string
@@ -17,9 +24,14 @@ type TokenResponse = {
 }
 
 const TOKEN_KEY = "csep.tokens"
-const VERIFIER_KEY = "csep.pkce.verifier"
-const STATE_KEY = "csep.oauth.state"
+const ID_TOKEN_KEY = "csep.idToken"
 const REFRESH_SKEW_MS = 60_000
+
+const userPool = new CognitoUserPool({
+  UserPoolId: config.cognitoUserPoolId,
+  ClientId: config.cognitoClientId,
+  Storage: sessionStorage,
+})
 
 export class AuthenticationError extends Error {
   constructor(message: string) {
@@ -28,61 +40,193 @@ export class AuthenticationError extends Error {
   }
 }
 
-let refreshInFlight: Promise<CognitoTokenSet> | null = null
+let refreshInFlight: Promise<TokenSet> | null = null
 
-function randomValue(): string {
-  const bytes = crypto.getRandomValues(new Uint8Array(32))
-  return btoa(String.fromCharCode(...bytes))
-    .replace(/\+/g, "-")
-    .replace(/\//g, "_")
-    .replace(/=+$/, "")
+function cognitoUser(email: string): CognitoUser {
+  return new CognitoUser({
+    Username: email,
+    Pool: userPool,
+    Storage: sessionStorage,
+  })
 }
 
-function readTokens(): CognitoTokenSet | null {
+function clearTokens(): void {
+  sessionStorage.removeItem(TOKEN_KEY)
+  sessionStorage.removeItem(ID_TOKEN_KEY)
+}
+
+function readTokens(): TokenSet | null {
+  const value = sessionStorage.getItem(TOKEN_KEY)
+  if (!value) return null
+
   try {
-    const raw = sessionStorage.getItem(TOKEN_KEY)
-    if (!raw) return null
-    const parsed = JSON.parse(raw) as Partial<CognitoTokenSet>
+    const tokens = JSON.parse(value) as Partial<TokenSet>
     if (
-      typeof parsed.accessToken !== "string" ||
-      typeof parsed.idToken !== "string" ||
-      typeof parsed.refreshToken !== "string" ||
-      typeof parsed.expiresAt !== "number"
+      typeof tokens.accessToken === "string" &&
+      typeof tokens.idToken === "string" &&
+      typeof tokens.refreshToken === "string" &&
+      typeof tokens.expiresAt === "number" &&
+      Number.isFinite(tokens.expiresAt)
     ) {
-      sessionStorage.removeItem(TOKEN_KEY)
-      return null
+      return {
+        accessToken: tokens.accessToken,
+        idToken: tokens.idToken,
+        refreshToken: tokens.refreshToken,
+        expiresAt: tokens.expiresAt,
+      }
     }
-    return parsed as CognitoTokenSet
   } catch {
-    return null
+    // Clear malformed or obsolete session data below.
   }
+
+  clearTokens()
+  return null
 }
 
-function persistTokens(tokens: CognitoTokenSet): CognitoTokenSet {
-  sessionStorage.setItem(TOKEN_KEY, JSON.stringify(tokens))
-  return tokens
-}
-
-function saveTokenResponse(
-  response: TokenResponse,
-  previous?: CognitoTokenSet,
-): CognitoTokenSet {
-  if (!response.access_token || !response.id_token || !response.expires_in) {
+function saveTokens(response: TokenResponse, previous?: TokenSet): TokenSet {
+  if (
+    !response.access_token ||
+    !response.id_token ||
+    !Number.isFinite(response.expires_in) ||
+    !response.expires_in ||
+    response.expires_in <= 0
+  ) {
     throw new AuthenticationError("Cognito returned an incomplete token response.")
   }
 
-  // With refresh-token rotation enabled, Cognito returns a replacement refresh
-  // token. Never silently reuse an old token when rotation is expected.
-  const refreshToken = response.refresh_token
-  if (!refreshToken && !previous?.refreshToken) {
+  const tokens: TokenSet = {
+    accessToken: response.access_token,
+    idToken: response.id_token,
+    // Cognito returns a replacement refresh token when rotation is enabled.
+    refreshToken: response.refresh_token ?? previous?.refreshToken ?? "",
+    expiresAt: Date.now() + response.expires_in * 1000,
+  }
+
+  if (!tokens.refreshToken) {
     throw new AuthenticationError("Cognito did not return a refresh token.")
   }
 
-  return persistTokens({
-    accessToken: response.access_token,
-    idToken: response.id_token,
-    refreshToken: refreshToken ?? previous!.refreshToken,
-    expiresAt: Date.now() + response.expires_in * 1000,
+  sessionStorage.setItem(TOKEN_KEY, JSON.stringify(tokens))
+  sessionStorage.setItem(ID_TOKEN_KEY, tokens.idToken)
+  return tokens
+}
+
+function saveSession(session: CognitoUserSession): void {
+  saveTokens({
+    access_token: session.getAccessToken().getJwtToken(),
+    id_token: session.getIdToken().getJwtToken(),
+    expires_in: session.getAccessToken().getExpiration() - Math.floor(Date.now() / 1000),
+    refresh_token: session.getRefreshToken().getToken(),
+  })
+}
+
+function authenticationError(cause: unknown): AuthenticationError {
+  const error =
+    cause !== null && typeof cause === "object"
+      ? (cause as { code?: string; message?: string })
+      : {}
+
+  const messages: Record<string, string> = {
+    CodeMismatchException: "That verification code is incorrect. Check the email and try again.",
+    ExpiredCodeException: "That verification code has expired. Request a new code.",
+    InvalidParameterException: "Check the email, password, and verification code, then try again.",
+    InvalidPasswordException:
+      "Choose a password with at least 12 characters, including uppercase, lowercase, a number, and a symbol.",
+    LimitExceededException: "Too many attempts. Wait a while before trying again.",
+    NotAuthorizedException: "The email or password is incorrect.",
+    PasswordResetRequiredException:
+      "Your account needs a password reset before you can sign in. Contact your administrator.",
+    TooManyRequestsException: "Too many attempts. Wait a while before trying again.",
+    UserNotConfirmedException: "Confirm your email address before signing in.",
+    UserNotFoundException: "The email or password is incorrect.",
+    UsernameExistsException: "An account with this email already exists. Sign in instead.",
+  }
+
+  return new AuthenticationError(
+    (error.code && messages[error.code]) ||
+      error.message ||
+      "Cognito could not complete the request. Please try again.",
+  )
+}
+
+export function signIn(email: string, password: string): Promise<void> {
+  return new Promise((resolve, reject) => {
+    cognitoUser(email).authenticateUser(
+      new AuthenticationDetails({ Username: email, Password: password }),
+      {
+        onSuccess: (session) => {
+          try {
+            saveSession(session)
+            resolve()
+          } catch (cause) {
+            reject(cause)
+          }
+        },
+        onFailure: (cause) => reject(authenticationError(cause)),
+        newPasswordRequired: () =>
+          reject(new AuthenticationError(
+            "Your account requires a password update before you can sign in. Contact your administrator.",
+          )),
+        mfaRequired: () =>
+          reject(new AuthenticationError(
+            "This account requires multi-factor authentication, which is not enabled for this app.",
+          )),
+        totpRequired: () =>
+          reject(new AuthenticationError(
+            "This account requires multi-factor authentication, which is not enabled for this app.",
+          )),
+        customChallenge: () =>
+          reject(new AuthenticationError(
+            "This account requires an unsupported sign-in challenge. Contact your administrator.",
+          )),
+      },
+    )
+  })
+}
+
+export function signUp(email: string, password: string): Promise<boolean> {
+  return new Promise((resolve, reject) => {
+    userPool.signUp(
+      email,
+      password,
+      [new CognitoUserAttribute({ Name: "email", Value: email })],
+      [],
+      (cause, result) => {
+        if (cause) {
+          reject(authenticationError(cause))
+          return
+        }
+        if (!result) {
+          reject(new AuthenticationError("Cognito did not return a registration result."))
+          return
+        }
+        resolve(result.userConfirmed)
+      },
+    )
+  })
+}
+
+export function confirmSignUp(email: string, code: string): Promise<void> {
+  return new Promise((resolve, reject) => {
+    cognitoUser(email).confirmRegistration(code, true, (cause) => {
+      if (cause) {
+        reject(authenticationError(cause))
+        return
+      }
+      resolve()
+    })
+  })
+}
+
+export function resendConfirmationCode(email: string): Promise<void> {
+  return new Promise((resolve, reject) => {
+    cognitoUser(email).resendConfirmationCode((cause) => {
+      if (cause) {
+        reject(authenticationError(cause))
+        return
+      }
+      resolve()
+    })
   })
 }
 
@@ -95,101 +239,33 @@ async function tokenRequest(form: URLSearchParams): Promise<TokenResponse> {
       body: form,
     })
   } catch {
-    throw new AuthenticationError("Could not reach Cognito. Check your connection.")
+    throw new AuthenticationError("Could not reach Cognito. Check your connection and retry.")
   }
 
-  const payload = (await response.json().catch(() => ({}))) as TokenResponse
+  let payload: TokenResponse
+  try {
+    payload = (await response.json()) as TokenResponse
+  } catch {
+    throw new AuthenticationError("Cognito returned an unreadable token response.")
+  }
+
   if (!response.ok) {
     throw new AuthenticationError(
-      payload.error_description ?? payload.error ?? "Cognito token exchange failed.",
+      payload.error_description ?? payload.error ?? "Cognito token refresh failed.",
     )
   }
   return payload
 }
 
-export async function beginSignIn(): Promise<void> {
-  const verifier = randomValue()
-  const state = randomValue()
-  const digest = await crypto.subtle.digest(
-    "SHA-256",
-    new TextEncoder().encode(verifier),
-  )
-  const challenge = btoa(String.fromCharCode(...new Uint8Array(digest)))
-    .replace(/\+/g, "-")
-    .replace(/\//g, "_")
-    .replace(/=+$/, "")
-
-  sessionStorage.setItem(VERIFIER_KEY, verifier)
-  sessionStorage.setItem(STATE_KEY, state)
-
-  const url = new URL(`${config.cognitoDomain}/oauth2/authorize`)
-  url.search = new URLSearchParams({
-    client_id: config.cognitoClientId,
-    response_type: "code",
-    scope: "openid email profile",
-    redirect_uri: config.redirectUri,
-    state,
-    code_challenge_method: "S256",
-    code_challenge: challenge,
-  }).toString()
-
-  window.location.assign(url.toString())
-}
-
-export async function initializeAuth(): Promise<boolean> {
-  const query = new URLSearchParams(window.location.search)
-  const oauthError = query.get("error")
-  const code = query.get("code")
-
-  if (oauthError) {
-    window.history.replaceState({}, "", config.redirectUri)
-    throw new AuthenticationError(
-      query.get("error_description") ?? oauthError,
-    )
-  }
-
-  if (code) {
-    const expectedState = sessionStorage.getItem(STATE_KEY)
-    const actualState = query.get("state")
-    const verifier = sessionStorage.getItem(VERIFIER_KEY)
-
-    window.history.replaceState({}, "", config.redirectUri)
-    sessionStorage.removeItem(STATE_KEY)
-    sessionStorage.removeItem(VERIFIER_KEY)
-
-    if (!expectedState || actualState !== expectedState || !verifier) {
-      throw new AuthenticationError("The Cognito sign-in response could not be verified.")
-    }
-
-    const result = await tokenRequest(
-      new URLSearchParams({
-        grant_type: "authorization_code",
-        client_id: config.cognitoClientId,
-        code,
-        redirect_uri: config.redirectUri,
-        code_verifier: verifier,
-      }),
-    )
-    saveTokenResponse(result)
-    return true
-  }
-
-  const tokens = readTokens()
-  if (!tokens) return false
-
-  await getIdToken()
-  return true
-}
-
 /**
- * Single-flight refresh. All callers share one refresh request. A caller that
- * received 401 with an older token reuses a newer token already saved by
- * another request instead of rotating the refresh token again.
+ * One shared refresh operation for all concurrent callers. A request that
+ * receives 401 with an old ID token reuses a newer token if another request
+ * has already completed refresh-token rotation.
  */
-export async function refreshIdToken(rejectedToken?: string): Promise<string> {
+async function refreshTokens(rejectedIdToken?: string): Promise<TokenSet> {
   const current = readTokens()
-  if (current && rejectedToken && current.idToken !== rejectedToken) {
-    return current.idToken
+  if (current && rejectedIdToken && current.idToken !== rejectedIdToken) {
+    return current
   }
 
   if (!refreshInFlight) {
@@ -206,37 +282,55 @@ export async function refreshIdToken(rejectedToken?: string): Promise<string> {
           refresh_token: previous.refreshToken,
         }),
       )
-      return saveTokenResponse(result, previous)
+      return saveTokens(result, previous)
     })().finally(() => {
       refreshInFlight = null
     })
   }
 
-  const refreshed = await refreshInFlight
-  return refreshed.idToken
+  return refreshInFlight
 }
 
-export async function getIdToken(): Promise<string> {
+export async function refreshAccessToken(rejectedIdToken?: string): Promise<string> {
+  return (await refreshTokens(rejectedIdToken)).accessToken
+}
+
+export async function refreshIdToken(rejectedIdToken?: string): Promise<string> {
+  return (await refreshTokens(rejectedIdToken)).idToken
+}
+
+export async function initializeAuth(): Promise<boolean> {
   const tokens = readTokens()
-  if (!tokens) throw new AuthenticationError("Sign in is required.")
+  if (!tokens) return false
 
   if (tokens.expiresAt <= Date.now() + REFRESH_SKEW_MS) {
-    return refreshIdToken(tokens.idToken)
+    await refreshTokens(tokens.idToken)
+  }
+  return true
+}
+
+export async function getAccessToken(): Promise<string | null> {
+  let tokens = readTokens()
+  if (!tokens) return null
+
+  if (tokens.expiresAt <= Date.now() + REFRESH_SKEW_MS) {
+    tokens = await refreshTokens(tokens.idToken)
+  }
+  return tokens.accessToken
+}
+
+export async function getIdToken(): Promise<string | null> {
+  let tokens = readTokens()
+  if (!tokens) return null
+
+  if (tokens.expiresAt <= Date.now() + REFRESH_SKEW_MS) {
+    tokens = await refreshTokens(tokens.idToken)
   }
   return tokens.idToken
 }
 
-export const getAccessToken = getIdToken
-
 export function signOut(): void {
-  sessionStorage.removeItem(TOKEN_KEY)
-  sessionStorage.removeItem(VERIFIER_KEY)
-  sessionStorage.removeItem(STATE_KEY)
-
-  const url = new URL(`${config.cognitoDomain}/logout`)
-  url.search = new URLSearchParams({
-    client_id: config.cognitoClientId,
-    logout_uri: config.redirectUri,
-  }).toString()
-  window.location.assign(url.toString())
+  userPool.getCurrentUser()?.signOut()
+  clearTokens()
+  window.location.reload()
 }
