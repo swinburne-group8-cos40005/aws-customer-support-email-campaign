@@ -15,7 +15,6 @@ Resources:
     Type: AWS::SNS::Topic
     Properties:
       TopicName: !Sub csep-ses-events-${EnvironmentName}
-      KmsMasterKeyId: alias/aws/sns
 
   SesConfigurationSet:
     Type: AWS::SES::ConfigurationSet
