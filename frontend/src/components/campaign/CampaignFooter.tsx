@@ -6,6 +6,8 @@ export function CampaignFooter({
   step,
   sendMode,
   busy,
+  canContinue = true,
+  canSend = true,
   onBack,
   onNext,
   onSend,
@@ -13,6 +15,8 @@ export function CampaignFooter({
   step: number
   sendMode: SendMode
   busy: boolean
+  canContinue?: boolean
+  canSend?: boolean
   onBack: () => void
   onNext: () => void
   onSend: () => void
@@ -28,13 +32,13 @@ export function CampaignFooter({
           onClick={onBack}
           type="button"
         >
-          {step > 0 && <Icon name="arrow-left" size={16} />}
-          {step > 0 ? "Back" : "Campaign"}
+          <Icon name="arrow-left" size={16} />
+          {step > 0 ? "Back" : "All campaigns"}
         </button>
 
         <button
           className="inline-flex h-10 items-center justify-center gap-2 rounded-[10px] bg-[#DC2626] px-4 text-[13px] font-semibold text-white hover:bg-[#B91C1C] disabled:cursor-not-allowed disabled:opacity-60"
-          disabled={busy}
+          disabled={busy || (isReview ? !canSend : !canContinue)}
           onClick={isReview ? onSend : onNext}
           type="button"
         >

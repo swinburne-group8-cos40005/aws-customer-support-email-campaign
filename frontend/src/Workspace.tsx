@@ -4,13 +4,14 @@ import { SectionHeader } from "@/components/layout/SectionHeader"
 import { defaultWorkspaceSettings } from "@/data/defaultSettings"
 import { pageTitles } from "@/data/pageTitles"
 import { useCampaignDraft } from "@/hooks/useCampaignDraft"
+import { type CampaignStatus } from "@/lib/api"
 import { AudiencePage } from "@/pages/AudiencePage"
-import { CampaignPage } from "@/pages/CampaignPage"
+import { AuditLogsPage } from "@/pages/AuditLogsPage"
+import { CampaignPage, type CampaignPageMode } from "@/pages/CampaignPage"
 import { HelpPage } from "@/pages/HelpPage"
 import { OverviewPage } from "@/pages/OverviewPage"
 import { SettingsPage } from "@/pages/SettingsPage"
 import { TemplatesPage } from "@/pages/TemplatesPage"
-import { AuditLogsPage } from "@/pages/AuditLogsPage"
 import { type AppView, type WorkspaceSettings } from "@/types"
 
 export function Workspace({
@@ -22,7 +23,12 @@ export function Workspace({
   onLogout: () => void
   onToggleTheme: () => void
 }) {
-  const [view, setView] = useState<AppView>("campaign")
+  const [view, setView] = useState<AppView>("overview")
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
+  const [campaignMode, setCampaignMode] = useState<CampaignPageMode>("list")
+  const [campaignStatusFilter, setCampaignStatusFilter] = useState<
+    "" | CampaignStatus
+  >("")
   const [workspaceSettings, setWorkspaceSettings] =
     useState<WorkspaceSettings>(() => {
       try {
@@ -37,61 +43,125 @@ export function Workspace({
   const draft = useCampaignDraft()
 
   useEffect(() => {
-    localStorage.setItem(
-      "postly.workspaceSettings",
-      JSON.stringify(workspaceSettings),
-    )
+    try {
+      localStorage.setItem(
+        "postly.workspaceSettings",
+        JSON.stringify(workspaceSettings),
+      )
+    } catch {
+      // Ignore storage quota errors cleanly.
+    }
   }, [workspaceSettings])
 
   const saveSettings = (settings: WorkspaceSettings) => {
     setWorkspaceSettings(settings)
-    localStorage.setItem("postly.workspaceSettings", JSON.stringify(settings))
+    try {
+      localStorage.setItem("postly.workspaceSettings", JSON.stringify(settings))
+    } catch {
+      // Ignore storage quota errors cleanly.
+    }
+  }
+
+  const handleViewChange = (nextView: AppView) => {
+    setView(nextView)
+    if (nextView === "campaign") {
+      setCampaignMode("list")
+      setCampaignStatusFilter("")
+    }
   }
 
   return (
     <AppShell
       darkMode={darkMode}
+      mobileMenuOpen={mobileMenuOpen}
+      onCloseMobileMenu={() => setMobileMenuOpen(false)}
       onLogout={onLogout}
-      onViewChange={setView}
+      onViewChange={handleViewChange}
       view={view}
       workspaceSettings={workspaceSettings}
     >
-      {view === "campaign" ? (
+      {view === "campaign" && campaignMode === "wizard" ? (
         <CampaignPage
           darkMode={darkMode}
           draft={draft}
-          settings={workspaceSettings}
+          initialStatusFilter={campaignStatusFilter}
+          mode={campaignMode}
+          onManageTemplates={() => setView("templates")}
+          onModeChange={setCampaignMode}
+          onOpenMenu={() => setMobileMenuOpen(true)}
           onOpenSettings={() => setView("settings")}
           onToggleTheme={onToggleTheme}
+          settings={workspaceSettings}
         />
       ) : (
         <>
           <SectionHeader
             darkMode={darkMode}
-            eyebrow={view === "settings" ? "Settings" : "Postly"}
-            onBack={() => setView("campaign")}
+            eyebrow={
+              view === "settings"
+                ? "Settings"
+                : view === "campaign"
+                  ? "Campaigns"
+                  : "Postly"
+            }
+            onBack={() => setView("overview")}
+            onOpenMenu={() => setMobileMenuOpen(true)}
             onToggleTheme={onToggleTheme}
-            title={pageTitles[view]}
+            title={
+              view === "campaign" ? "Campaign management" : pageTitles[view]
+            }
           />
           {view === "overview" && (
             <OverviewPage
               onCreate={() => {
+                draft.startNewDraft()
+                setCampaignMode("wizard")
+                setView("campaign")
+              }}
+              onFilterStatus={(status) => {
+                setCampaignStatusFilter(status)
+                setCampaignMode("list")
                 setView("campaign")
               }}
             />
           )}
+          {view === "campaign" && (
+            <CampaignPage
+              darkMode={darkMode}
+              draft={draft}
+              initialStatusFilter={campaignStatusFilter}
+              mode={campaignMode}
+              onManageTemplates={() => setView("templates")}
+              onModeChange={setCampaignMode}
+              onOpenMenu={() => setMobileMenuOpen(true)}
+              onOpenSettings={() => setView("settings")}
+              onToggleTheme={onToggleTheme}
+              settings={workspaceSettings}
+            />
+          )}
           {view === "templates" && (
             <TemplatesPage
-              templates={draft.templates}
-              selected={draft.templateId}
+              loading={draft.loadingCatalog}
+              onCreate={draft.createTemplate}
+              onDelete={draft.deleteTemplate}
+              onReload={draft.reloadCatalog}
               onSelect={draft.setTemplateId}
-              onUseTemplate={() => setView("campaign")}
+              onUpdate={draft.updateTemplate}
+              onUseTemplate={(templateId) => {
+                draft.startNewDraft(templateId)
+                setCampaignMode("wizard")
+                setView("campaign")
+              }}
+              selected={draft.templateId}
+              templates={draft.templates}
             />
           )}
           {view === "audience" && (
             <AudiencePage
-              segments={draft.segments}
+              loading={draft.loadingCatalog}
               onCreateSegment={draft.createSegment}
+              onReload={draft.reloadCatalog}
+              segments={draft.segments}
             />
           )}
           {view === "settings" && (

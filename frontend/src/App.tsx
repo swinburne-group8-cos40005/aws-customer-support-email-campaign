@@ -1,19 +1,17 @@
-import { useEffect, useState } from "react"
+import { useCallback, useEffect, useState } from "react"
 import { LoginPage } from "@/pages/LoginPage"
 import { Workspace } from "@/Workspace"
 import {
   confirmSignUp,
-  getIdToken,
   initializeAuth,
   resendConfirmationCode,
   signIn,
   signOut,
   signUp,
+  subscribeAuthExpired,
 } from "@/lib/auth"
-import { registerIdTokenProvider } from "@/services/auth"
 
 let authInitialization: Promise<boolean> | undefined
-registerIdTokenProvider(getIdToken)
 
 export default function App() {
   const [loggedIn, setLoggedIn] = useState<boolean | null>(null)
@@ -39,7 +37,22 @@ export default function App() {
     }
   }, [])
 
+  useEffect(() => {
+    return subscribeAuthExpired(() => {
+      authInitialization = undefined
+      setError("Your session expired. Sign in again to continue.")
+      setLoggedIn(false)
+    })
+  }, [])
+
   const toggleTheme = () => setDarkMode((value) => !value)
+
+  const handleLogout = useCallback(() => {
+    signOut()
+    authInitialization = undefined
+    setError("")
+    setLoggedIn(false)
+  }, [])
 
   if (loggedIn === null) {
     return <main className="p-8 text-sm text-[#625E6B]">Checking sign-in...</main>
@@ -48,7 +61,7 @@ export default function App() {
   return loggedIn ? (
     <Workspace
       darkMode={darkMode}
-      onLogout={signOut}
+      onLogout={handleLogout}
       onToggleTheme={toggleTheme}
     />
   ) : (

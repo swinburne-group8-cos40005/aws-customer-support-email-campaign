@@ -114,6 +114,7 @@
 
   .theme-dark .field,
   .theme-dark input,
+  .theme-dark select,
   .theme-dark textarea {
     border-color: #3a3744;
     background-color: #211f29;

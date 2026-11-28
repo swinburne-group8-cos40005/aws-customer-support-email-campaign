@@ -5,17 +5,9 @@ export type AppView =
   | "campaign"
   | "templates"
   | "audience"
-  | "audit-logs" 
+  | "audit-logs"
   | "settings"
   | "help"
-
-export type Segment = {
-  id: number
-  name: string
-  desc: string
-  contacts: string
-  growth: string
-}
 
 export type WorkspaceSettings = {
   fullName: string
