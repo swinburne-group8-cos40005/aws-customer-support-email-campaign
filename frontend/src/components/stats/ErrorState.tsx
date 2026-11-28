@@ -1,4 +1,4 @@
-import { beginSignIn } from "@/lib/auth"
+import { signOut } from "@/lib/auth"
 import { type ApiRequestError } from "@/api/client"
 import { Button } from "@/components/ui/Button"
 
@@ -22,8 +22,8 @@ export function ErrorState({
       <p className="mt-1 text-xs text-[#625E6B]">{error.message}</p>
       <div className="mt-4 flex flex-wrap gap-2">
         {needsSignIn && (
-          <Button onClick={() => void beginSignIn()} variant="secondary">
-            Sign in again
+          <Button onClick={signOut} variant="secondary">
+            Return to sign in
           </Button>
         )}
         <Button onClick={onRetry} variant="secondary">Try again</Button>
