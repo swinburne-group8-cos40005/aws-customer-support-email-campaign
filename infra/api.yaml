@@ -31,6 +31,21 @@ Parameters:
     Description: Deployed frontend origin allowed by CORS (https only, no path or trailing slash)
     AllowedPattern: '^https://[A-Za-z0-9.-]+(:[0-9]+)?$'
     ConstraintDescription: Must be an https origin with no path or trailing slash, e.g. https://app.example.com
+  WorkerArtifactKey:
+    Type: String
+    Description: S3 key of the packaged Worker Lambda bundle (worker.zip)
+  WorkerHandler:
+    Type: String
+    Default: worker.handler
+    Description: Exported handler of the SQS email Worker Lambda
+  SesVerifiedDomain:
+    Type: String
+    Default: emailsupport.id.vn
+    Description: Verified SES domain identity used to send campaign emails
+  SesFromEmail:
+    Type: String
+    Default: noreply@emailsupport.id.vn
+    Description: Verified sender address on SesVerifiedDomain
 
 Conditions:
   AllowLocalhost: !Not [!Equals [!Ref EnvironmentName, prod]]
@@ -1516,6 +1531,101 @@ Resources:
       StageName: "$default"
       AutoDeploy: true
 
+  WorkerLambdaRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub csep-worker-lambda-role-${EnvironmentName}
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole
+        - arn:aws:iam::aws:policy/service-role/AWSLambdaVPCAccessExecutionRole
+      Policies:
+        - PolicyName: CsepWorkerAccess
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: ConnectToApplicationDatabase
+                Effect: Allow
+                Action: rds-db:connect
+                Resource:
+                  - Fn::ImportValue: csep-data-DBProxyUserArn
+              - Sid: ConsumeSendQueue
+                Effect: Allow
+                Action:
+                  - sqs:ReceiveMessage
+                  - sqs:DeleteMessage
+                  - sqs:GetQueueAttributes
+                  - sqs:ChangeMessageVisibility
+                Resource:
+                  - Fn::ImportValue: csep-dispatcher-SendQueueArn
+              - Sid: SendCampaignEmailViaSes
+                Effect: Allow
+                Action:
+                  - ses:SendEmail
+                  - ses:SendRawEmail
+                Resource:
+                  - !Sub "arn:${AWS::Partition}:ses:${AWS::Region}:${AWS::AccountId}:identity/${SesVerifiedDomain}"
+                  - Fn::Sub:
+                      - "arn:${AWS::Partition}:ses:${AWS::Region}:${AWS::AccountId}:configuration-set/${ConfigSetName}"
+                      - ConfigSetName:
+                          Fn::ImportValue: csep-ses-ConfigurationSetName
+                Condition:
+                  StringEquals:
+                    ses:FromAddress: !Ref SesFromEmail
+
+  WorkerFunction:
+    Type: AWS::Lambda::Function
+    Properties:
+      FunctionName: !Sub csep-worker-${EnvironmentName}
+      Runtime: nodejs24.x
+      Handler: !Ref WorkerHandler
+      MemorySize: 256
+      # Keep <= 1/6 of SendQueue VisibilityTimeout (300s)
+      Timeout: 30
+      Architectures: [arm64]
+      Role: !GetAtt WorkerLambdaRole.Arn
+      Code:
+        S3Bucket:
+          Fn::ImportValue: csep-artifact-CodeBucketName
+        S3Key: !Ref WorkerArtifactKey
+      Environment:
+        Variables:
+          DB_HOST:
+            Fn::ImportValue: csep-data-DBProxyEndpoint
+          DB_PORT: !Ref DbPort
+          DB_NAME:
+            Fn::ImportValue: csep-data-DbName
+          DB_USER:
+            Fn::ImportValue: csep-data-DbUsername
+          SEND_QUEUE_URL:
+            Fn::ImportValue: csep-dispatcher-SendQueueUrl
+          SES_FROM_EMAIL: !Ref SesFromEmail
+          SES_CONFIGURATION_SET:
+            Fn::ImportValue: csep-ses-ConfigurationSetName
+      VpcConfig:
+        SecurityGroupIds:
+          - !GetAtt LambdaSecurityGroup.GroupId
+        SubnetIds: !Ref SubnetIds
+
+  WorkerQueueEventSourceMapping:
+    Type: AWS::Lambda::EventSourceMapping
+    Properties:
+      EventSourceArn:
+        Fn::ImportValue: csep-dispatcher-SendQueueArn
+      FunctionName: !GetAtt WorkerFunction.Arn
+      BatchSize: 10
+      ScalingConfig:
+        MaximumConcurrency: 5
+      FunctionResponseTypes:
+        - ReportBatchItemFailures
+      Enabled: true
+
 Outputs:
   ApiEndpoint:
     Description: Invoke URL for the default stage
@@ -1546,3 +1656,9 @@ Outputs:
     Value: !GetAtt CreateCampaignFunction.Arn
     Export:
       Name: csep-api-CreateCampaignFunctionArn
+
+  WorkerFunctionArn:
+    Description: ARN of the SQS Worker Lambda delivering emails via SES
+    Value: !GetAtt WorkerFunction.Arn
+    Export:
+      Name: csep-api-WorkerFunctionArn
