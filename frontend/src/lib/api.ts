@@ -12,7 +12,6 @@ export class ApiError extends Error {
   }
 }
 
-// Backwards-compatible name for hooks already using this class.
 export { ApiError as ApiRequestError }
 
 type ErrorEnvelope = { error?: { code?: string; message?: string } }
@@ -26,12 +25,14 @@ function apiUrl(path: string, query?: RequestOptions["query"]): string {
   const normalizedPath = path.startsWith("/v1/")
     ? path
     : `/v1${path.startsWith("/") ? path : `/${path}`}`
+
   const params = new URLSearchParams()
   for (const [key, value] of Object.entries(query ?? {})) {
     if (value !== undefined && value !== null && value !== "") {
       params.set(key, String(value))
     }
   }
+
   const serialized = params.toString()
   return `${config.apiBaseUrl}${normalizedPath}${serialized ? `?${serialized}` : ""}`
 }
@@ -42,23 +43,32 @@ function wait(ms: number, signal?: AbortSignal): Promise<void> {
       reject(new DOMException("The request was aborted.", "AbortError"))
       return
     }
-    const timer = window.setTimeout(resolve, ms)
-    signal?.addEventListener("abort", () => {
+
+    const timer = window.setTimeout(() => {
+      signal?.removeEventListener("abort", onAbort)
+      resolve()
+    }, ms)
+
+    function onAbort() {
       window.clearTimeout(timer)
       reject(new DOMException("The request was aborted.", "AbortError"))
-    }, { once: true })
+    }
+
+    signal?.addEventListener("abort", onAbort, { once: true })
   })
 }
 
 async function parseError(response: Response): Promise<ApiError> {
-  const payload = await response.json().catch(() => ({})) as ErrorEnvelope
+  const payload = (await response.json().catch(() => ({}))) as ErrorEnvelope
   const code = payload.error?.code ?? `HTTP_${response.status}`
-  const message = payload.error?.message ??
+  const message =
+    payload.error?.message ??
     (response.status === 503 && code === "DB_UNAVAILABLE"
       ? "The database is waking up. Please try again in a moment."
       : response.status === 401
         ? "Your sign-in session is no longer valid."
         : `Request failed (${response.status}).`)
+
   return new ApiError(message, code, response.status)
 }
 
@@ -67,25 +77,36 @@ async function send<T>(path: string, init: RequestOptions = {}): Promise<T> {
   const url = apiUrl(path, query)
   const headers = new Headers(requestInit.headers)
   headers.set("Accept", "application/json")
+
   if (requestInit.body && !headers.has("Content-Type")) {
     headers.set("Content-Type", "application/json")
   }
 
   let token: string
   try {
-    token = await getIdToken()
-  } catch {
+    const currentToken = await getIdToken()
+    if (!currentToken) {
+      throw new ApiError("Sign in is required. Please sign in again.", "AUTH_REQUIRED", 401)
+    }
+    token = currentToken
+  } catch (cause) {
+    if (cause instanceof ApiError) throw cause
     throw new ApiError("Sign in is required. Please sign in again.", "AUTH_REQUIRED", 401)
   }
 
-  const doFetch = (jwt: string) => fetch(url, {
-    ...requestInit,
-    headers: new Headers([...headers.entries(), ["Authorization", `Bearer ${jwt}`]]),
-  })
+  const doFetch = (jwt: string) =>
+    fetch(url, {
+      ...requestInit,
+      headers: new Headers([
+        ...headers.entries(),
+        ["Authorization", `Bearer ${jwt}`],
+      ]),
+    })
 
   let response: Response
   try {
     response = await doFetch(token)
+
     if (response.status === 401) {
       try {
         token = await refreshIdToken(token)
@@ -101,22 +122,24 @@ async function send<T>(path: string, init: RequestOptions = {}): Promise<T> {
 
     if (!response.ok) {
       const error = await parseError(response)
+
       if (
         retryDbUnavailable &&
         response.status === 503 &&
         error.code === "DB_UNAVAILABLE"
       ) {
-        // Two bounded retries: 300ms then 800ms. Never retry writes on other
-        // errors, and keep the same idempotency semantics as the original call.
+        // Bounded retries for the transient database-unavailable response.
         for (const delay of [300, 800]) {
           await wait(delay, requestInit.signal ?? undefined)
           response = await doFetch(token)
           if (response.ok) break
+
           const retryError = await parseError(response)
           if (response.status !== 503 || retryError.code !== "DB_UNAVAILABLE") {
             throw retryError
           }
         }
+
         if (!response.ok) {
           throw new ApiError(
             "The database is temporarily unavailable. Please wait a moment and retry.",
@@ -131,6 +154,7 @@ async function send<T>(path: string, init: RequestOptions = {}): Promise<T> {
   } catch (cause) {
     if (cause instanceof ApiError) throw cause
     if (cause instanceof DOMException && cause.name === "AbortError") throw cause
+
     throw new ApiError(
       "Could not reach the API. Check your connection and retry.",
       "NETWORK_ERROR",
@@ -139,7 +163,7 @@ async function send<T>(path: string, init: RequestOptions = {}): Promise<T> {
   }
 
   if (response.status === 204) return undefined as T
-  return await response.json() as T
+  return (await response.json()) as T
 }
 
 export function apiRequest<T>(path: string, init: RequestOptions = {}): Promise<T> {
@@ -175,7 +199,6 @@ export function getApiBaseUrl(): string {
   return config.apiBaseUrl
 }
 
-
 export type ApiTemplate = {
   templateId: string
   name: string
@@ -191,9 +214,9 @@ export type ApiSegment = {
 }
 
 export type CreateSegmentBody = {
-    name: string
-    description?: string
-    rules: Record<string, unknown>
+  name: string
+  description?: string
+  rules: Record<string, unknown>
 }
 
 export type SegmentPreview = {
@@ -206,7 +229,12 @@ export type SegmentPreview = {
 }
 
 export type CampaignStatus =
-  | "draft" | "scheduled" | "sending" | "completed" | "failed" | "cancelled"
+  | "draft"
+  | "scheduled"
+  | "sending"
+  | "completed"
+  | "failed"
+  | "cancelled"
 
 export type Campaign = {
   campaignId: string
@@ -261,48 +289,62 @@ export const campaignApi = {
   async templates(): Promise<ApiTemplate[]> {
     return (await apiGet<{ data: ApiTemplate[] }>("/templates")).data
   },
+
   createTemplate(body: TemplateInput): Promise<ApiTemplate> {
     return apiPost("/templates", body)
   },
+
   updateTemplate(id: string, body: TemplateInput): Promise<ApiTemplate> {
     return apiPut(`/templates/${encodeURIComponent(id)}`, body)
   },
+
   deleteTemplate(id: string): Promise<void> {
     return apiDelete(`/templates/${encodeURIComponent(id)}`)
   },
+
   async segments(): Promise<ApiSegment[]> {
     return (await apiGet<{ data: ApiSegment[] }>("/segments")).data
   },
+
   createSegment(body: { name: string; description?: string }): Promise<ApiSegment> {
     return apiPost("/segments", body)
   },
+
   previewSegment(segmentId: string): Promise<SegmentPreview> {
     return apiPost(`/segments/${encodeURIComponent(segmentId)}/preview`)
   },
+
   getCustomerPreferences(customerId: string): Promise<CustomerPreferences> {
     return apiGet(`/customers/${encodeURIComponent(customerId)}/preferences`)
   },
+
   updateCustomerPreferences(
     customerId: string,
     body: { isOptedOut: boolean; reason?: string },
   ): Promise<CustomerPreferences> {
     return apiPut(`/customers/${encodeURIComponent(customerId)}/preferences`, body)
   },
+
   createDraft(body: CampaignDraftBody): Promise<Campaign> {
     return apiPost("/campaigns", body)
   },
+
   updateDraft(id: string, body: CampaignDraftBody): Promise<Campaign> {
     return apiPut(`/campaigns/${encodeURIComponent(id)}`, body)
   },
+
   schedule(id: string, scheduledAt: string): Promise<Campaign> {
     return apiPost(`/campaigns/${encodeURIComponent(id)}/schedule`, { scheduledAt })
   },
+
   sendNow(id: string): Promise<Campaign> {
     return apiPost(`/campaigns/${encodeURIComponent(id)}/send`)
   },
+
   cancel(id: string): Promise<Campaign> {
     return apiPost(`/campaigns/${encodeURIComponent(id)}/cancel`)
   },
+
   async campaignDeliveryLogs(
     campaignId: string,
     cursor?: string,
