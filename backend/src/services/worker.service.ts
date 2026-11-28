@@ -5,7 +5,12 @@ import type {
     WorkerJobContext,
 } from '#repositories/worker.repository';
 import type { SendEmailInput, SendEmailOutput } from '#services/ses-sender';
-
+import { getUnsubscribeSigningSecret } from '#config/unsubscribe-secret';
+import { appendUnsubscribeFooter } from '#services/ses-sender';
+import {
+    buildUnsubscribeUrl,
+    generateUnsubscribeToken,
+} from '#utils/unsubscribe-token';
 import { z } from 'zod';
 
 import {
@@ -82,6 +87,7 @@ export interface WorkerDependencies {
     ): Promise<void>;
     sendEmailViaSes(input: SendEmailInput): Promise<SendEmailOutput>;
     isPermanentSesError(error: unknown): boolean;
+    createUnsubscribeUrl(customerId: string, campaignId: string): Promise<string | undefined>;
 }
 
 const _defaultDependencies: WorkerDependencies = {
@@ -95,6 +101,15 @@ const _defaultDependencies: WorkerDependencies = {
     recordEmailLogTransientAttempt,
     sendEmailViaSes,
     isPermanentSesError,
+    createUnsubscribeUrl: async (customerId: string, campaignId: string) => {
+    const publicBaseUrl = process.env.PUBLIC_API_BASE_URL?.trim();
+    if (!publicBaseUrl) {
+        return undefined;
+    }
+    const secret = await getUnsubscribeSigningSecret();
+    const token = generateUnsubscribeToken({ customerId, campaignId }, secret);
+    return buildUnsubscribeUrl(publicBaseUrl, token);
+},
 };
 
 const ALREADY_TERMINAL_SENT_STATUSES = new Set([
@@ -207,17 +222,31 @@ export const processWorkerJob = async (
             attributes: context.customer?.attributes ?? {},
         });
 
+
         // 5. Deliver through Amazon SES and persist outcome
         try {
+            const unsubscribeUrl = await dependencies.createUnsubscribeUrl(
+                job.customerId,
+                job.campaignId,
+            );
+
+            const finalBodies = unsubscribeUrl
+                ? appendUnsubscribeFooter({
+                    bodyText: rendered.bodyText,
+                    bodyHtml: rendered.bodyHtml,
+                    unsubscribeUrl,
+                })
+                : { bodyText: rendered.bodyText, bodyHtml: rendered.bodyHtml };
+
             const { messageId } = await dependencies.sendEmailViaSes({
                 to: job.recipientEmail,
                 subject: rendered.subject,
-                bodyText: rendered.bodyText,
-                bodyHtml: rendered.bodyHtml,
+                bodyText: finalBodies.bodyText,
+                bodyHtml: finalBodies.bodyHtml,
                 campaignId: job.campaignId,
                 emailLogId: job.emailLogId,
+                unsubscribeUrl,
             });
-
             await dependencies.markEmailLogSent(job.emailLogId, messageId, session);
             return { status: 'sent', sesMessageId: messageId };
         } catch (error) {

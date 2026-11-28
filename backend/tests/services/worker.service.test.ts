@@ -68,6 +68,7 @@ const buildDeps = (
     recordEmailLogTransientAttempt: jest.fn(async () => undefined),
     sendEmailViaSes: jest.fn(async () => ({ messageId: 'ses-msg-001' })),
     isPermanentSesError: jest.fn(() => false),
+    createUnsubscribeUrl: jest.fn(async () => undefined),
     ...overrides,
 });
 
