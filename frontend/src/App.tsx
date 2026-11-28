@@ -1,7 +1,14 @@
 import { useEffect, useState } from "react"
 import { LoginPage } from "@/pages/LoginPage"
 import { Workspace } from "@/Workspace"
-import { beginSignIn, initializeAuth, signOut } from "@/lib/auth"
+import {
+  confirmSignUp,
+  initializeAuth,
+  resendConfirmationCode,
+  signIn,
+  signOut,
+  signUp,
+} from "@/lib/auth"
 
 let authInitialization: Promise<boolean> | undefined
 
@@ -36,21 +43,19 @@ export default function App() {
   }
 
   return loggedIn ? (
-    <Workspace
-      darkMode={darkMode}
-      onLogout={signOut}
-      onToggleTheme={toggleTheme}
-    />
+    <Workspace darkMode={darkMode} onLogout={signOut} onToggleTheme={toggleTheme} />
   ) : (
     <LoginPage
       darkMode={darkMode}
       error={error}
-      onLogin={() => {
+      onSignIn={async (email, password) => {
         setError("")
-        void beginSignIn().catch((cause: unknown) => {
-          setError(cause instanceof Error ? cause.message : "Could not start sign-in.")
-        })
+        await signIn(email, password)
+        setLoggedIn(true)
       }}
+      onSignUp={signUp}
+      onConfirmSignUp={confirmSignUp}
+      onResendConfirmationCode={resendConfirmationCode}
       onToggleTheme={toggleTheme}
     />
   )
