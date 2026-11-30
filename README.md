@@ -42,7 +42,7 @@ database bootstrap through a temporary SSM tunnel, is in
 | `tests/` | DDL validation harness for `db/schema.sql` |
 | `scripts/` | Repo-level helper scripts (dev deploy) |
 | `src/` | Python prototype, superseded by `backend/` (tracked in #41) |
-| `.github/` | PR template, CODEOWNERS, CI workflows (`cfn-lint` on every PR touching `infra/*.yaml`) |
+| `.github/` | PR template, CODEOWNERS, CI gate (`ci.yml`: backend, database, frontend, cfn-lint) |
 
 ## Getting started
 
