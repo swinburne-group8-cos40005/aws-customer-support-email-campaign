@@ -10,6 +10,7 @@ Templates implement ADR-0004 (CloudFormation YAML, stacks named `csep-<concern>`
 | `cloudfront.yaml` | `csep-cloudfront` | Private frontend S3 bucket and CloudFront distribution | new |
 | `auth.yaml` | `csep-auth` | Cognito user pool + OAuth domain + web app client (SRP, refresh rotation, revocation) | merged (#9) |
 | `data.yaml` | `csep-data` | Aurora Serverless v2 cluster and instance, RDS Proxy, managed master and app-user secrets | merged (#4) |
+| `vpc-endpoints.yaml` | `csep-vpc-endpoints` | PrivateLink Interface Endpoints (`scheduler`, `lambda`, `sqs`, `email`) for in-VPC Lambda egress | new (#103) |
 | `api.yaml` | `csep-api` | HTTP API, JWT authorizer, campaign Lambdas, scoped `rds-db:connect` role | merged (#5) |
 | `dispatcher.yaml` | `csep-dispatcher` | EventBridge Scheduler, Dispatcher Lambda, send SQS queue + DLQ | this PR (#26) |
 | `feedback.yaml` | `csep-feedback` | Feedback SQS queue + DLQ subscribed to an external SNS topic, EventHandler Lambda | this PR (#26) |
@@ -18,7 +19,7 @@ Templates implement ADR-0004 (CloudFormation YAML, stacks named `csep-<concern>`
 ## Deploy order
 
 ```
-csep-artifact  →  csep-cloudfront  →  csep-auth  →  csep-data  →  schema bootstrap  →  csep-dispatcher  →  csep-feedback  →  csep-api  →  csep-observability
+csep-artifact  →  csep-cloudfront  →  csep-auth  →  csep-data  →  csep-vpc-endpoints  →  schema bootstrap  →  csep-dispatcher  →  csep-feedback  →  csep-api  →  csep-observability
 ```
 
 ### 0. csep-artifact
@@ -159,6 +160,32 @@ aws cloudformation deploy \
    ```
 
    Stop the SSM session, terminate the EC2 instance, and delete its temporary security group. The Proxy is configured only with the `csep_app` secret; the master secret is not available to the Proxy or API Lambda.
+
+### 3b. csep-vpc-endpoints
+
+VPC-attached Lambdas do not receive public IPv4 addresses even in default VPC subnets, so outbound HTTPS calls to AWS service endpoints time out without a NAT Gateway or PrivateLink Interface Endpoints. `csep-vpc-endpoints` provisions Interface Endpoints (`scheduler`, `lambda`, `sqs`, and `email` for SES HTTPS API) with `PrivateDnsEnabled: true` so the existing AWS SDK clients route over private TCP 443 inside the VPC with zero backend code changes and without exposing RDS publicly (`PubliclyAccessible: false`).
+
+Deploy on demand (single subnet in `dev` to halve AWS Free-Plan hourly charges; multi-AZ subnets in `staging`/`prod` for high availability):
+
+```sh
+aws cloudformation deploy \
+  --region ap-southeast-2 \
+  --stack-name csep-vpc-endpoints \
+  --template-file infra/vpc-endpoints.yaml \
+  --parameter-overrides \
+    EnvironmentName=dev \
+    VpcId=<vpc-id> \
+    VpcCidrBlock=172.31.0.0/16 \
+    SubnetIds=<single-subnet-for-dev>
+```
+
+Because Interface Endpoints bill per endpoint-hour, delete the stack between development or demo sessions (other stacks have no hard `Fn::ImportValue` dependency on it, so deletion is non-disruptive):
+
+```sh
+aws cloudformation delete-stack \
+  --region ap-southeast-2 \
+  --stack-name csep-vpc-endpoints
+```
 
 ### 4. csep-dispatcher
 
