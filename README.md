@@ -62,6 +62,12 @@ deployed Lambdas authenticate to the database with IAM tokens only.
 `csep-artifact → csep-auth → csep-data → schema bootstrap → csep-api`,
 following [infra/README.md](infra/README.md).
 
+**Releases**: a green push to `main` publishes the four Lambda bundles
+(`api.zip`, `dispatcher.zip`, `events.zip`, `worker.zip` plus `SHA256SUMS`)
+as a GitHub Release tagged `vYYYY.MM.DD-<short-sha>`. Deploys download the
+tagged release instead of rebuilding, so rolling back is deploying the
+previous tag.
+
 ## Key documents
 
 - [docs/api-contract.md](docs/api-contract.md) — REST contract: endpoint specs, error envelope
