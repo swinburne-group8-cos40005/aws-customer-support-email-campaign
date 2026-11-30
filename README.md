@@ -41,7 +41,7 @@ database bootstrap through a temporary SSM tunnel, is in
 | `docs/` | Specifications, ADRs, design notes, meeting minutes, and early Figma UI design prototype screenshots — indexed in [docs/README.md](docs/README.md) |
 | `tests/` | DDL validation harness for `db/schema.sql` |
 | `src/` | Python prototype, superseded by `backend/` (tracked in #41) |
-| `.github/` | PR template, CODEOWNERS, CI workflows (`cfn-lint` on every PR touching `infra/*.yaml`) |
+| `.github/` | PR template, CODEOWNERS, CI gate (`ci.yml`: backend, database, frontend, cfn-lint) |
 
 ## Getting started
 

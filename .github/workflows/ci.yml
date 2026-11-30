@@ -1,0 +1,258 @@
+name: ci
+
+# Single PR gate. Every job always starts and decides internally whether it has
+# work, so `ci-required` can be the only required status check without leaving
+# docs-only PRs stuck on Pending.
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  backend:
+    name: backend-ci
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Detect backend or workflow changes
+        id: changes
+        working-directory: .
+        run: |
+          if [ "${{ github.event_name }}" != "pull_request" ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          BASE="${{ github.event.pull_request.base.sha }}"
+          if git diff --name-only "$BASE...HEAD" -- 'backend/**' '.github/workflows/ci.yml' | grep -q .; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "No backend changes detected — backend-ci skipped."
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      # Node 24 matches the nodejs24.x Lambda runtime; esbuild still targets
+      # node22, which Node 24 runs natively.
+      - name: Setup Node.js
+        if: steps.changes.outputs.run == 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+
+      - name: Install dependencies
+        if: steps.changes.outputs.run == 'true'
+        run: npm ci
+
+      - name: Typecheck
+        if: steps.changes.outputs.run == 'true'
+        run: npm run typecheck
+
+      # jest.config.js enforces the coverage thresholds (95/90/100/95), so the
+      # command fails on its own when coverage drops.
+      - name: Unit tests with coverage
+        if: steps.changes.outputs.run == 'true'
+        run: npm run test:coverage -- --ci
+
+      # esbuild walks every handler; this catches missing entry points and
+      # import errors that unit tests never load.
+      - name: Package Lambda bundles
+        if: steps.changes.outputs.run == 'true'
+        run: npm run package
+
+      - name: Upload coverage
+        if: always() && steps.changes.outputs.run == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: backend-coverage
+          path: backend/coverage
+          retention-days: 14
+          if-no-files-found: ignore
+
+  db:
+    name: db-ci
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Detect database or workflow changes
+        id: changes
+        run: |
+          if [ "${{ github.event_name }}" != "pull_request" ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          BASE="${{ github.event.pull_request.base.sha }}"
+          if git diff --name-only "$BASE...HEAD" -- 'db/**' 'tests/ddl-validation/**' '.github/workflows/ci.yml' | grep -q .; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "No database changes detected — db-ci skipped."
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      # The harness runs a throwaway postgres:15 container through the Docker
+      # daemon already available on ubuntu-latest.
+      - name: Validate schema, seed and constraints
+        if: steps.changes.outputs.run == 'true'
+        run: bash tests/ddl-validation/run.sh
+
+      - name: Upload DDL transcript
+        if: failure() && steps.changes.outputs.run == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ddl-transcript
+          path: tests/ddl-validation/transcript.log
+          retention-days: 14
+          if-no-files-found: ignore
+
+  frontend:
+    name: frontend-ci
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Detect frontend or workflow changes
+        id: changes
+        working-directory: .
+        run: |
+          if [ "${{ github.event_name }}" != "pull_request" ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          BASE="${{ github.event.pull_request.base.sha }}"
+          if git diff --name-only "$BASE...HEAD" -- 'frontend/**' '.github/workflows/ci.yml' | grep -q .; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "No frontend changes detected — frontend-ci skipped."
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      # Pin pnpm to match frontend/.mise.toml so CI and local toolchains stay
+      # identical.
+      - name: Setup pnpm
+        if: steps.changes.outputs.run == 'true'
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10.34.3
+
+      - name: Setup Node.js
+        if: steps.changes.outputs.run == 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: pnpm
+          cache-dependency-path: frontend/pnpm-lock.yaml
+
+      - name: Install dependencies
+        if: steps.changes.outputs.run == 'true'
+        run: pnpm install --frozen-lockfile
+
+      # `--if-present` starts enforcing tests as soon as the `test` script
+      # exists, without breaking the job beforehand.
+      - name: Run unit tests
+        if: steps.changes.outputs.run == 'true'
+        run: pnpm run --if-present test
+
+      - name: Typecheck
+        if: steps.changes.outputs.run == 'true'
+        run: pnpm run typecheck
+
+      - name: Build production bundle
+        if: steps.changes.outputs.run == 'true'
+        run: pnpm run build
+
+      # Advisory only: existing files on main have formatting drift that should
+      # not block unrelated PRs.
+      - name: Check formatting (advisory)
+        if: steps.changes.outputs.run == 'true'
+        continue-on-error: true
+        run: pnpm exec oxfmt --check src
+
+  cfn:
+    name: cfn-lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Detect infrastructure or workflow changes
+        id: changes
+        run: |
+          if [ "${{ github.event_name }}" != "pull_request" ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          BASE="${{ github.event.pull_request.base.sha }}"
+          if git diff --name-only "$BASE...HEAD" -- 'infra/*.yaml' 'infra/**/*.yaml' '.github/workflows/ci.yml' | grep -q .; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "No infra/*.yaml changes — cfn-lint skipped."
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Install cfn-lint
+        if: steps.changes.outputs.run == 'true'
+        run: pip install cfn-lint
+
+      # Block on real errors only; warnings are printed for review but must not
+      # block the PR (e.g. runtime deprecation notices).
+      - name: Lint CloudFormation templates
+        if: steps.changes.outputs.run == 'true'
+        run: cfn-lint infra/*.yaml --non-zero-exit-code error
+
+  ci-required:
+    name: ci-required
+    if: always()
+    needs: [backend, db, frontend, cfn]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Summarise job results
+        run: |
+          {
+            echo "| Job | Result |"
+            echo "| :--- | :--- |"
+            echo "| backend-ci | ${{ needs.backend.result }} |"
+            echo "| db-ci | ${{ needs.db.result }} |"
+            echo "| frontend-ci | ${{ needs.frontend.result }} |"
+            echo "| cfn-lint | ${{ needs.cfn.result }} |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Fail when a required job failed or was cancelled
+        if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
+        run: exit 1

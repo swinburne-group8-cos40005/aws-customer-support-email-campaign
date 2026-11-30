@@ -17,9 +17,9 @@ pnpm typecheck      # tsc --noEmit
 
 ## CI and quality checks
 
-Pull requests and pushes to `main` touching `frontend/**` run the automated
-workflow in `.github/workflows/frontend-ci.yml` on **Node.js 24** with **pnpm
-10.34.3** (matching `frontend/.mise.toml`):
+Pull requests and pushes to `main` touching `frontend/**` run the `frontend-ci`
+job in `.github/workflows/ci.yml` on **Node.js 24** with **pnpm 10.34.3**
+(matching `frontend/.mise.toml`):
 
 - **Required gates (blocking):**
   - `pnpm install --frozen-lockfile` — verifies dependency reproducibility against `pnpm-lock.yaml`
