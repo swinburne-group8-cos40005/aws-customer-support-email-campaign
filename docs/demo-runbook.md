@@ -4,7 +4,7 @@ A repeatable walkthrough of the Customer Support Email Campaign Platform: US01�
 Week 11 advanced features, and the failure / DLQ recovery story.
 
 - **Target length:** 9–10 minutes (a 5-minute cut is listed in §3).
-- **Environment:** `dev` stack set, region `ap-southeast-1` (see `scripts/deploy-dev.sh`).
+- **Environment:** `dev` stack set, region `ap-southeast-2` (Sydney; see `scripts/deploy-dev.sh`).
 - **Related docs:** [user stories](user-story.md) · [email state machine](email-state-machine.md) ·
   [API contract](api-contract.md) · [infra runbook](../infra/README.md) ·
   [ADR-0007 (DLQ policy)](adr/ADR-0007-ses-event-routing-via-sns-and-dlq-redrive.md)
@@ -164,7 +164,7 @@ poison message is slow to produce, so the demo **simulates** it by placing a mes
 ### 6.1 Prepare (before the demo, not on stage)
 
 ```sh
-REGION=ap-southeast-1
+REGION=ap-southeast-2
 DLQ_URL=$(aws sqs get-queue-url --queue-name csep-send-dlq-dev --region $REGION --query QueueUrl --output text)
 ```
 

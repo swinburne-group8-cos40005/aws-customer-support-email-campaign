@@ -4,12 +4,17 @@
 # Usage:
 #   ./backend/scripts/upload-artifact.sh                  # uploads dist/api.zip -> api/<sha>-<ts>.zip
 #   ./backend/scripts/upload-artifact.sh dist/worker.zip worker
+#
+# Region resolution (single source, issue #82): AWS_REGION, then
+# AWS_DEFAULT_REGION, then ap-southeast-2. Must match the region used by
+# scripts/deploy-dev.sh, because the artifact bucket name is read from the
+# csep-artifact stack export in that region.
 
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 BACKEND_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
-REGION="${AWS_REGION:-ap-southeast-1}"
+REGION="${AWS_REGION:-${AWS_DEFAULT_REGION:-ap-southeast-2}}"
 
 ZIP_PATH="${1:-${BACKEND_DIR}/dist/api.zip}"
 PREFIX="${2:-api}"
