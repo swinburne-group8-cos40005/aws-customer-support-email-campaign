@@ -20,14 +20,18 @@ Templates implement ADR-0004 (CloudFormation YAML, stacks named `csep-<concern>`
 
 `scripts/deploy-dev.sh` reads every environment-specific value from the shell; nothing is hardcoded per account. The region is resolved once, in this order: `AWS_REGION`, then `AWS_DEFAULT_REGION`, then `ap-southeast-2` (Sydney). The sandbox account restricts SCP `p-2hy9mp83` to `ap-southeast-2`, `us-east-1` and `us-west-2`, and the SES identity is verified in Sydney, so `ap-southeast-1` is never a valid fallback.
 
+The script deploys every stack it can provision in the order below, skips stacks whose template or bundle is not present yet, prints the status of all `csep-*` stacks, and exits non-zero if a stack it deployed is not `CREATE_COMPLETE`/`UPDATE_COMPLETE`. Re-running is safe: unchanged stacks are accepted instead of failing with "No updates are to be performed".
+
 | Variable | Required | Value |
 | :--- | :--- | :--- |
 | `AWS_REGION` / `AWS_DEFAULT_REGION` | no | Defaults to `ap-southeast-2` |
 | `VPC_ID` | yes | VPC hosting the database and Lambda ENIs |
 | `SUBNET_IDS` | yes | Comma-separated private subnets for `csep-data` and the Lambdas |
-| `FRONTEND_ORIGIN` | yes | HTTPS origin from the `csep-cloudfront` `FrontendOrigin` output |
+| `FRONTEND_ORIGIN` | no | Defaults to the `FrontendOrigin` output of `csep-cloudfront`, which the script deploys first |
+| `WORKER_ARTIFACT_KEY` | when `api.yaml` declares it | `worker.zip`; required once the Worker Lambda lands (#100) |
+| `SNS_TOPIC_ARN` | no | Defaults to the `csep-ses` event-topic export when that stack exists |
 
-Quick start from AWS CloudShell or a configured local CLI (CloudShell has no `VPC_ID`/`SUBNET_IDS` exported, so resolve them first):
+Quick start from AWS CloudShell or a configured local CLI (CloudShell has no `VPC_ID`/`SUBNET_IDS` exported, so resolve them first; `FRONTEND_ORIGIN` can be left out because the script reads it from `csep-cloudfront`):
 
 ```sh
 export AWS_REGION=ap-southeast-2
@@ -37,9 +41,6 @@ export VPC_ID=$(aws ec2 describe-vpcs \
 export SUBNET_IDS=$(aws ec2 describe-subnets \
   --filters Name=vpc-id,Values="$VPC_ID" \
   --query 'Subnets[*].SubnetId' --output text | tr '\t' ',')
-export FRONTEND_ORIGIN=$(aws cloudformation describe-stacks \
-  --stack-name csep-cloudfront \
-  --query "Stacks[0].Outputs[?OutputKey=='FrontendOrigin'].OutputValue" --output text)
 
 ./scripts/deploy-dev.sh
 ```
@@ -49,6 +50,8 @@ export FRONTEND_ORIGIN=$(aws cloudformation describe-stacks \
 ```
 csep-artifact  →  csep-cloudfront  →  csep-auth  →  csep-data  →  csep-vpc-endpoints  →  schema bootstrap  →  csep-dispatcher  →  csep-feedback  →  csep-api  →  csep-observability
 ```
+
+`csep-ses` is inserted between `csep-vpc-endpoints` and `csep-dispatcher` once `infra/ses.yaml` lands with the Worker Lambda (#100); `csep-api` then imports its configuration-set export. `scripts/deploy-dev.sh` applies that order automatically and skips the stack while the template is absent.
 
 ### 0. csep-artifact
 

@@ -60,7 +60,8 @@ deployed Lambdas authenticate to the database with IAM tokens only.
 
 **Infrastructure**: deploy the stacks in the documented order
 `csep-artifact → csep-auth → csep-data → schema bootstrap → csep-api`,
-following [infra/README.md](infra/README.md).
+following [infra/README.md](infra/README.md). `VPC_ID=... SUBNET_IDS=... ./scripts/deploy-dev.sh`
+runs that order end to end, including `csep-cloudfront`, and reports every stack status.
 
 **Releases**: a green push to `main` publishes the packaged Lambda bundles
 (`api.zip`, `dispatcher.zip`, `events.zip`, plus `worker.zip` once the Worker
