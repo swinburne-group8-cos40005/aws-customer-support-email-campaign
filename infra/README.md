@@ -128,6 +128,8 @@ aws cloudformation deploy \
     DeletionProtection=false
 ```
 
+> The dev DB instance is normally stopped between sessions to save cost. RDS refuses to modify a stopped DB instance, so start `csep-postgres-dev` before any deploy that changes `csep-data` (template, parameters, or stack tags). A deploy that resolves to no changes does not touch it, and stopping the instance after a deploy does not change the stack status.
+
 `csep-data` creates the `csep_app` secret but not the database role itself. Bootstrap the schema and role before deploying `csep-api`:
 
 1. Create a disposable EC2 instance in a private subnet of the database VPC with SSM Agent and the `AmazonSSMManagedInstanceCore` instance profile. Attach a temporary security group with no inbound rules and the outbound access needed for SSM and PostgreSQL. Do not assign a public IP.
