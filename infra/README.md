@@ -16,6 +16,34 @@ Templates implement ADR-0004 (CloudFormation YAML, stacks named `csep-<concern>`
 | `feedback.yaml` | `csep-feedback` | Feedback SQS queue + DLQ subscribed to an external SNS topic, EventHandler Lambda | this PR (#26) |
 | `observability.yaml` | `csep-observability` | Log groups, metric filters, alarms, manager alerting and the campaign dashboard | merged (#27, #28) |
 
+## Environment inputs
+
+`scripts/deploy-dev.sh` reads every environment-specific value from the shell; nothing is hardcoded per account. The region is resolved once, in this order: `AWS_REGION`, then `AWS_DEFAULT_REGION`, then `ap-southeast-2` (Sydney). The sandbox account restricts SCP `p-2hy9mp83` to `ap-southeast-2`, `us-east-1` and `us-west-2`, and the SES identity is verified in Sydney, so `ap-southeast-1` is never a valid fallback.
+
+| Variable | Required | Value |
+| :--- | :--- | :--- |
+| `AWS_REGION` / `AWS_DEFAULT_REGION` | no | Defaults to `ap-southeast-2` |
+| `VPC_ID` | yes | VPC hosting the database and Lambda ENIs |
+| `SUBNET_IDS` | yes | Comma-separated private subnets for `csep-data` and the Lambdas |
+| `FRONTEND_ORIGIN` | yes | HTTPS origin from the `csep-cloudfront` `FrontendOrigin` output |
+
+Quick start from AWS CloudShell or a configured local CLI (CloudShell has no `VPC_ID`/`SUBNET_IDS` exported, so resolve them first):
+
+```sh
+export AWS_REGION=ap-southeast-2
+export VPC_ID=$(aws ec2 describe-vpcs \
+  --filters Name=is-default,Values=true \
+  --query 'Vpcs[0].VpcId' --output text)
+export SUBNET_IDS=$(aws ec2 describe-subnets \
+  --filters Name=vpc-id,Values="$VPC_ID" \
+  --query 'Subnets[*].SubnetId' --output text | tr '\t' ',')
+export FRONTEND_ORIGIN=$(aws cloudformation describe-stacks \
+  --stack-name csep-cloudfront \
+  --query "Stacks[0].Outputs[?OutputKey=='FrontendOrigin'].OutputValue" --output text)
+
+./scripts/deploy-dev.sh
+```
+
 ## Deploy order
 
 ```
