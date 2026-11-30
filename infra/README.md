@@ -312,7 +312,7 @@ aws cloudformation deploy \
 aws cloudformation deploy \
   --stack-name csep-github-oidc \
   --template-file infra/github-oidc.yaml \
-  --capabilities CAPABILITY_IAM \
+  --capabilities CAPABILITY_IAM CAPABILITY_NAMED_IAM \
   --parameter-overrides \
     EnvironmentName=dev \
     GitHubOrg=swinburne-group8-cos40005 \
