@@ -19,10 +19,18 @@
 #   API_ID=abc123 MANAGER_EMAIL=ops@example  csep-observability (#27/#28)
 #   ENABLE_VPC_ENDPOINTS=false               skip csep-vpc-endpoints (#103)
 #   VPC_ENDPOINT_SUBNET_IDS=subnet-a,...     override subnets for Interface Endpoints
+#   WORKER_ARTIFACT_KEY=worker.zip           csep-api Worker Lambda bundle (#100)
+#
+# FRONTEND_ORIGIN is optional: when unset the script reads the FrontendOrigin
+# output of csep-cloudfront, which it deploys first. csep-ses and the Worker
+# Lambda are deployed automatically once infra/ses.yaml and the
+# WorkerArtifactKey parameter land (#100); until then the script skips them
+# with a message instead of failing.
 #
 # Stacks whose inputs are missing are skipped with a message, so the script
 # is safe to run before every bundle is built. CloudFormation deploys are
-# idempotent: re-running applies only the difference.
+# idempotent: re-running applies only the difference, and an unchanged stack
+# is not an error (--no-fail-on-empty-changeset).
 #
 # No console changes (ADR-0004 drift policy). The schema bootstrap is NOT
 # performed here: it needs the temporary SSM tunnel described in
@@ -38,9 +46,9 @@ TEMPLATE_DIR="${REPO_ROOT}/infra"
 
 : "${VPC_ID:?Set VPC_ID (e.g. vpc-0123...)}"
 : "${SUBNET_IDS:?Set SUBNET_IDS (two private subnets, comma-separated)}"
-: "${FRONTEND_ORIGIN:?Set FRONTEND_ORIGIN (https origin, no trailing slash)}"
 
 CFN_TEMPLATE_BUCKET=""
+DEPLOYED_STACKS=()
 
 deploy_stack() {
     local stack="$1"
@@ -56,9 +64,60 @@ deploy_stack() {
         --region "$REGION" \
         --stack-name "$stack" \
         --template-file "$TEMPLATE_DIR/${stack#csep-}.yaml" \
+        --no-fail-on-empty-changeset \
         "${s3_args[@]}" \
         "$@"
+    DEPLOYED_STACKS+=("$stack")
     echo "✓ ${stack}"
+}
+
+template_has_parameter() {
+    # Read only the Parameters: block so a resource property with the same
+    # name cannot be mistaken for a deploy parameter.
+    sed -n '/^Parameters:/,/^Resources:/p' "$1" | grep -q "^  $2:"
+}
+
+stack_output() {
+    local stack="$1"
+    local key="$2"
+    aws cloudformation describe-stacks \
+        --region "$REGION" \
+        --stack-name "$stack" \
+        --query "Stacks[0].Outputs[?OutputKey=='${key}'].OutputValue" \
+        --output text
+}
+
+print_stack_status() {
+    echo
+    echo "── csep-* stack status (${REGION}) ──"
+    aws cloudformation describe-stacks \
+        --region "$REGION" \
+        --query "Stacks[?starts_with(StackName, 'csep-')].[StackName, StackStatus]" \
+        --output text | sort
+}
+
+verify_deployed_stacks() {
+    local stack status failures=0
+    for stack in "${DEPLOYED_STACKS[@]}"; do
+        status=$(aws cloudformation describe-stacks \
+            --region "$REGION" \
+            --stack-name "$stack" \
+            --query "Stacks[0].StackStatus" \
+            --output text)
+        case "$status" in
+            CREATE_COMPLETE | UPDATE_COMPLETE | IMPORT_COMPLETE) ;;
+            *)
+                echo "✗ ${stack}: ${status}" >&2
+                failures=$((failures + 1))
+                ;;
+        esac
+    done
+
+    if [ "$failures" -gt 0 ]; then
+        echo "${failures} deployed stack(s) are not complete." >&2
+        return 1
+    fi
+    echo "✓ ${#DEPLOYED_STACKS[@]} deployed stack(s) are complete."
 }
 
 resolve_vpc_cidr() {
@@ -114,14 +173,34 @@ if [ "$CFN_TEMPLATE_BUCKET" = "None" ]; then
     CFN_TEMPLATE_BUCKET=""
 fi
 
-# 2. Auth — Cognito pool + client; the API's JWT authorizer imports them.
+# 2. CloudFront — private frontend bucket + distribution. Deployed before the
+#    auth and API stacks because both need the HTTPS origin for Cognito
+#    callbacks and CORS. An explicit FRONTEND_ORIGIN still wins.
+if [ -f "${TEMPLATE_DIR}/cloudfront.yaml" ]; then
+    deploy_stack csep-cloudfront \
+        --parameter-overrides "EnvironmentName=${ENV_NAME}"
+else
+    echo "── Skipping csep-cloudfront (infra/cloudfront.yaml missing) ──"
+fi
+
+if [ -z "${FRONTEND_ORIGIN:-}" ]; then
+    FRONTEND_ORIGIN="$(stack_output csep-cloudfront FrontendOrigin 2>/dev/null || true)"
+    if [ -z "$FRONTEND_ORIGIN" ] || [ "$FRONTEND_ORIGIN" = "None" ]; then
+        echo "FRONTEND_ORIGIN is unset and csep-cloudfront has no FrontendOrigin output." >&2
+        echo "Set FRONTEND_ORIGIN explicitly (https origin, no trailing slash)." >&2
+        exit 1
+    fi
+    echo "FRONTEND_ORIGIN resolved from csep-cloudfront: ${FRONTEND_ORIGIN}"
+fi
+
+# 3. Auth — Cognito pool + client; the API's JWT authorizer imports them.
 deploy_stack csep-auth \
     --capabilities CAPABILITY_IAM \
     --parameter-overrides \
         "EnvironmentName=${ENV_NAME}" \
         "FrontendOrigin=${FRONTEND_ORIGIN}"
 
-# 3a. Data — Aurora Serverless v2 + RDS Proxy.
+# 4a. Data — Aurora Serverless v2 + RDS Proxy.
 #    Leave BootstrapSecurityGroupId empty for the normal run; set it only
 #    while executing infra/README.md, step 2 (schema bootstrap).
 deploy_stack csep-data \
@@ -136,7 +215,7 @@ deploy_stack csep-data \
         "DeletionProtection=${DELETION_PROTECTION:-false}" \
         "BootstrapSecurityGroupId=${BOOTSTRAP_SECURITY_GROUP_ID:-}"
 
-# 3b. VPC Interface Endpoints — PrivateLink ENIs so in-VPC Lambdas can reach
+# 4b. VPC Interface Endpoints — PrivateLink ENIs so in-VPC Lambdas can reach
 #     EventBridge Scheduler, Lambda, SQS, and SES without a NAT Gateway (#103).
 if [ -f "${TEMPLATE_DIR}/vpc-endpoints.yaml" ] && [ "${ENABLE_VPC_ENDPOINTS:-true}" = "true" ]; then
     ENDPOINT_SUBNETS="$(resolve_vpc_endpoint_subnets)"
@@ -150,7 +229,30 @@ else
     echo "── Skipping csep-vpc-endpoints (ENABLE_VPC_ENDPOINTS=${ENABLE_VPC_ENDPOINTS:-true}) ──"
 fi
 
-# 4. Dispatcher — the send queue, Scheduler and Dispatcher Lambda (#26).
+# 4c. SES — configuration set and the event topic that fans out to csep-feedback.
+#     Lands with the Worker Lambda (#100); skipped until infra/ses.yaml exists.
+if [ -f "${TEMPLATE_DIR}/ses.yaml" ]; then
+    deploy_stack csep-ses \
+        --parameter-overrides "EnvironmentName=${ENV_NAME}"
+
+    if [ -z "${SNS_TOPIC_ARN:-}" ]; then
+        SNS_TOPIC_ARN=$(aws cloudformation list-exports \
+            --region "$REGION" \
+            --query "Exports[?Name=='csep-ses-EventsTopicArn'].Value | [0]" \
+            --output text)
+        if [ "$SNS_TOPIC_ARN" = "None" ]; then
+            SNS_TOPIC_ARN=""
+        fi
+        [ -n "$SNS_TOPIC_ARN" ] || true
+        if [ -n "$SNS_TOPIC_ARN" ]; then
+            echo "SNS_TOPIC_ARN resolved from csep-ses: ${SNS_TOPIC_ARN}"
+        fi
+    fi
+else
+    echo "── Skipping csep-ses (infra/ses.yaml lands with #100) ──"
+fi
+
+# 5. Dispatcher — the send queue, Scheduler and Dispatcher Lambda (#26).
 #    Deploy before csep-api because the /send function imports its ARN.
 if [ -f "${TEMPLATE_DIR}/dispatcher.yaml" ] && [ -n "${DISPATCHER_ARTIFACT_KEY:-}" ]; then
     deploy_stack csep-dispatcher \
@@ -164,9 +266,24 @@ else
     echo "── Skipping csep-dispatcher (DISPATCHER_ARTIFACT_KEY not set or template missing) ──"
 fi
 
-# 5. API — Lambda bundle from the artifact bucket, IAM DB auth.
+# 6. API — Lambda bundle from the artifact bucket, IAM DB auth.
 #    Requires csep-dispatcher to exist because /send invokes its Lambda.
+#    Once the Worker Lambda lands (#100), api.yaml declares WorkerArtifactKey:
+#    the parameter is then required, and the SES configuration-set export must
+#    exist, so fail early with a clear message instead of a CloudFormation error.
+API_TEMPLATE="${TEMPLATE_DIR}/api.yaml"
+API_PARAMS=()
 if [ -n "${ARTIFACT_KEY:-}" ] && [ -n "${DISPATCHER_ARTIFACT_KEY:-}" ]; then
+    if template_has_parameter "$API_TEMPLATE" "WorkerArtifactKey"; then
+        if [ -z "${WORKER_ARTIFACT_KEY:-}" ]; then
+            echo "csep-api requires WORKER_ARTIFACT_KEY (worker.zip); set it or deploy before the Worker Lambda landed (#100)." >&2
+            exit 1
+        fi
+        API_PARAMS+=("WorkerArtifactKey=${WORKER_ARTIFACT_KEY}")
+    elif [ -n "${WORKER_ARTIFACT_KEY:-}" ]; then
+        echo "WORKER_ARTIFACT_KEY is set but ${API_TEMPLATE} has no WorkerArtifactKey parameter; ignoring it."
+    fi
+
     deploy_stack csep-api \
         --capabilities CAPABILITY_NAMED_IAM \
         --parameter-overrides \
@@ -174,13 +291,14 @@ if [ -n "${ARTIFACT_KEY:-}" ] && [ -n "${DISPATCHER_ARTIFACT_KEY:-}" ]; then
             "ArtifactKey=${ARTIFACT_KEY}" \
             "SubnetIds=${SUBNET_IDS}" \
             "VpcId=${VPC_ID}" \
-            "FrontendOrigin=${FRONTEND_ORIGIN}"
+            "FrontendOrigin=${FRONTEND_ORIGIN}" \
+            ${API_PARAMS[@]+"${API_PARAMS[@]}"}
 else
     echo "── Skipping csep-api (ARTIFACT_KEY and DISPATCHER_ARTIFACT_KEY required) ──"
 fi
 
-# 6. Feedback — the SES event queue and Event Handler (#26). The SNS topic
-#    belongs to the email-sending stack (#29) and arrives as an input.
+# 7. Feedback — the SES event queue and Event Handler (#26). The SNS topic is
+#    read from csep-ses when it exists, or supplied via SNS_TOPIC_ARN.
 if [ -f "${TEMPLATE_DIR}/feedback.yaml" ] \
     && [ -n "${EVENT_HANDLER_ARTIFACT_KEY:-}" ] \
     && [ -n "${SNS_TOPIC_ARN:-}" ]; then
@@ -196,7 +314,7 @@ else
     echo "── Skipping csep-feedback (EVENT_HANDLER_ARTIFACT_KEY and SNS_TOPIC_ARN required) ──"
 fi
 
-# 7. Observability — log groups, metric filters, alarms and dashboards
+# 8. Observability — log groups, metric filters, alarms and dashboards
 #    (#27, #28). ApiId and the manager email identify the alarm targets.
 if [ -f "${TEMPLATE_DIR}/observability.yaml" ] \
     && [ -n "${API_ID:-}" ] \
@@ -211,6 +329,9 @@ if [ -f "${TEMPLATE_DIR}/observability.yaml" ] \
 else
     echo "── Skipping csep-observability (API_ID and MANAGER_EMAIL required) ──"
 fi
+
+print_stack_status
+verify_deployed_stacks
 
 echo
 echo "Deploy pass complete. Record the results in"
