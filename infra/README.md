@@ -335,6 +335,7 @@ Tighten `PowerUserAccess` to an explicit service/action list once the deploy wor
 4. The release assets are downloaded, checked against `SHA256SUMS`, uploaded to `s3://<artifact-bucket>/releases/<tag>/`, and passed to `scripts/deploy-dev.sh` as `ARTIFACT_KEY`, `DISPATCHER_ARTIFACT_KEY`, `EVENT_HANDLER_ARTIFACT_KEY` (and `WORKER_ARTIFACT_KEY` when the release contains it).
 5. `API_ID` is read from the existing `csep-observability` stack (falling back to `apigatewayv2 get-apis`), and `SNS_TOPIC_ARN` from `csep-feedback`, so they are not duplicated as variables.
 6. The script prints every stack status and the job fails when a stack it deployed is not complete.
+7. The same job builds the frontend with the values in the `csep-api` `FrontendConfig` output, syncs `frontend/dist` to the `csep-cloudfront` bucket (`--delete`, fingerprinted assets immutable, `index.html` no-cache), and invalidates `/*` on the distribution. One environment approval covers both halves, and the frontend cannot be published ahead of the API it points at.
 
 Repository configuration used by the workflow:
 

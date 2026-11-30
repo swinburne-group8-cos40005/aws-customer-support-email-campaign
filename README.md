@@ -68,7 +68,8 @@ runs that order end to end, including `csep-cloudfront`, and reports every stack
 Lambda lands) and `SHA256SUMS` as a GitHub Release tagged
 `vYYYY.MM.DD-<short-sha>`. Deploys download the tagged release instead of
 rebuilding, so rolling back is deploying the previous tag. The manual,
-reviewer-gated `deploy-dev` workflow applies a tag to the dev account; see
+reviewer-gated `deploy-dev` workflow applies a tag to the dev account and
+publishes the built frontend to CloudFront; see
 [infra/README.md](infra/README.md).
 
 ## Key documents
