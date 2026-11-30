@@ -144,7 +144,9 @@ Resources:
             Action: sts:AssumeRole
             Condition:
               ArnLike:
-                aws:SourceArn: !Sub "arn:${AWS::Partition}:scheduler:${AWS::Region}:${AWS::AccountId}:schedule/${SchedulerGroup}/*"
+                # EventBridge Scheduler passes the schedule-group ARN (not schedule/*)
+                # as aws:SourceArn when validating CreateSchedule and assuming the role.
+                aws:SourceArn: !GetAtt SchedulerGroup.Arn
               StringEquals:
                 aws:SourceAccount: !Ref AWS::AccountId
       Policies:

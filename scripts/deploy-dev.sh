@@ -11,6 +11,8 @@
 #   EVENT_HANDLER_ARTIFACT_KEY=events.zip    csep-feedback (#26)
 #   SNS_TOPIC_ARN=arn:aws:sns:...            csep-feedback (#29 publishes here)
 #   API_ID=abc123 MANAGER_EMAIL=ops@example  csep-observability (#27/#28)
+#   ENABLE_VPC_ENDPOINTS=false               skip csep-vpc-endpoints (#103)
+#   VPC_ENDPOINT_SUBNET_IDS=subnet-a,...     override subnets for Interface Endpoints
 #
 # Stacks whose inputs are missing are skipped with a message, so the script
 # is safe to run before every bundle is built. CloudFormation deploys are
@@ -53,6 +55,45 @@ deploy_stack() {
     echo "✓ ${stack}"
 }
 
+resolve_vpc_cidr() {
+    if [ -n "${VPC_CIDR:-}" ]; then
+        printf '%s\n' "$VPC_CIDR"
+        return
+    fi
+
+    # Query the actual VPC CIDR rather than assuming 10.0.0.0/16 because
+    # default VPCs use 172.31.0.0/16, which would block intra-VPC ingress.
+    local discovered=""
+    discovered=$(aws ec2 describe-vpcs \
+        --region "$REGION" \
+        --vpc-ids "$VPC_ID" \
+        --query "Vpcs[0].CidrBlock" \
+        --output text)
+    if [ -z "$discovered" ] || [ "$discovered" = "None" ]; then
+        echo "Failed to resolve CIDR block for VPC ${VPC_ID}; set VPC_CIDR explicitly." >&2
+        return 1
+    fi
+    printf '%s\n' "$discovered"
+}
+
+resolve_vpc_endpoint_subnets() {
+    if [ -n "${VPC_ENDPOINT_SUBNET_IDS:-}" ]; then
+        printf '%s\n' "$VPC_ENDPOINT_SUBNET_IDS"
+        return
+    fi
+
+    # On dev, deploy Interface Endpoints into a single AZ by default to halve
+    # Free-Plan hourly charges; staging/prod deploy across all SUBNET_IDS for HA.
+    if [ "$ENV_NAME" = "dev" ]; then
+        printf '%s\n' "${SUBNET_IDS%%,*}"
+        return
+    fi
+
+    printf '%s\n' "$SUBNET_IDS"
+}
+
+RESOLVED_VPC_CIDR="$(resolve_vpc_cidr)"
+
 # 1. Artifact bucket — every other stack references it via import, and
 #    templates exceeding CloudFormation's 51,200-byte inline limit (e.g.
 #    api.yaml) stage through it automatically.
@@ -74,7 +115,7 @@ deploy_stack csep-auth \
         "EnvironmentName=${ENV_NAME}" \
         "FrontendOrigin=${FRONTEND_ORIGIN}"
 
-# 3. Data — Aurora Serverless v2 + RDS Proxy.
+# 3a. Data — Aurora Serverless v2 + RDS Proxy.
 #    Leave BootstrapSecurityGroupId empty for the normal run; set it only
 #    while executing infra/README.md, step 2 (schema bootstrap).
 deploy_stack csep-data \
@@ -82,12 +123,26 @@ deploy_stack csep-data \
     --parameter-overrides \
         "EnvironmentName=${ENV_NAME}" \
         "VpcId=${VPC_ID}" \
-        "VpcCidrBlock=${VPC_CIDR:-10.0.0.0/16}" \
+        "VpcCidrBlock=${RESOLVED_VPC_CIDR}" \
         "SubnetIds=${SUBNET_IDS}" \
         "MasterDbUsername=${MASTER_DB_USERNAME:-csepadmin}" \
         "DbName=${DB_NAME:-csep}" \
         "DeletionProtection=${DELETION_PROTECTION:-false}" \
         "BootstrapSecurityGroupId=${BOOTSTRAP_SECURITY_GROUP_ID:-}"
+
+# 3b. VPC Interface Endpoints — PrivateLink ENIs so in-VPC Lambdas can reach
+#     EventBridge Scheduler, Lambda, SQS, and SES without a NAT Gateway (#103).
+if [ -f "${TEMPLATE_DIR}/vpc-endpoints.yaml" ] && [ "${ENABLE_VPC_ENDPOINTS:-true}" = "true" ]; then
+    ENDPOINT_SUBNETS="$(resolve_vpc_endpoint_subnets)"
+    deploy_stack csep-vpc-endpoints \
+        --parameter-overrides \
+            "EnvironmentName=${ENV_NAME}" \
+            "VpcId=${VPC_ID}" \
+            "VpcCidrBlock=${RESOLVED_VPC_CIDR}" \
+            "SubnetIds=${ENDPOINT_SUBNETS}"
+else
+    echo "── Skipping csep-vpc-endpoints (ENABLE_VPC_ENDPOINTS=${ENABLE_VPC_ENDPOINTS:-true}) ──"
+fi
 
 # 4. Dispatcher — the send queue, Scheduler and Dispatcher Lambda (#26).
 #    Deploy before csep-api because the /send function imports its ARN.
