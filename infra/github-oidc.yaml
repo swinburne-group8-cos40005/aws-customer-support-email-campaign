@@ -52,9 +52,14 @@ Resources:
             Condition:
               StringEquals:
                 token.actions.githubusercontent.com:aud: sts.amazonaws.com
-                # Only jobs that run in this GitHub environment may assume the
-                # role. The environment itself is gated by required reviewers.
-                token.actions.githubusercontent.com:sub: !Sub "repo:${GitHubOrg}/${GitHubRepo}:environment:${EnvironmentName}"
+              # Repositories created after 2026-07-15 use GitHub's immutable
+              # subject format, which appends owner and repository IDs
+              # (repo:owner@id/repo@id:environment:dev). Accept both formats,
+              # still pinned to this repository and environment.
+              StringLike:
+                token.actions.githubusercontent.com:sub:
+                  - !Sub "repo:${GitHubOrg}/${GitHubRepo}:environment:${EnvironmentName}"
+                  - !Sub "repo:${GitHubOrg}@*/${GitHubRepo}@*:environment:${EnvironmentName}"
       # PowerUserAccess allows every service the csep-* stacks create while
       # excluding IAM, Organizations and account-level actions. The inline
       # policy below adds only the IAM actions CloudFormation needs to manage
