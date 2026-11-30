@@ -78,6 +78,17 @@ jobs:
         if: steps.changes.outputs.run == 'true'
         run: npm run package
 
+      # Bundles are published only from `main`: PRs still prove they package,
+      # but a deployable artifact must come from a reviewed commit.
+      - name: Upload Lambda bundles
+        if: steps.changes.outputs.run == 'true' && github.event_name != 'pull_request'
+        uses: actions/upload-artifact@v4
+        with:
+          name: lambda-bundles-${{ github.sha }}
+          path: backend/dist/*.zip
+          retention-days: 14
+          if-no-files-found: error
+
       - name: Upload coverage
         if: always() && steps.changes.outputs.run == 'true'
         uses: actions/upload-artifact@v4
@@ -256,3 +267,79 @@ jobs:
       - name: Fail when a required job failed or was cancelled
         if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
         run: exit 1
+
+  # Build once, deploy from the tag. Every green push to `main` publishes the
+  # exact four bundles the backend job just built, so a deploy downloads an
+  # immutable release instead of rebuilding from source, and rolling back is
+  # "deploy the previous tag".
+  release:
+    name: release
+    if: >-
+      github.event_name == 'push' &&
+      github.ref == 'refs/heads/main' &&
+      needs.backend.result == 'success'
+    needs: [backend, db, frontend, cfn]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Download Lambda bundles
+        uses: actions/download-artifact@v4
+        with:
+          name: lambda-bundles-${{ github.sha }}
+          path: bundles
+
+      - name: Verify bundles and write checksums
+        working-directory: bundles
+        run: |
+          set -euo pipefail
+          for bundle in api dispatcher events worker; do
+            if [ ! -s "${bundle}.zip" ]; then
+              echo "Missing or empty ${bundle}.zip" >&2
+              exit 1
+            fi
+          done
+          sha256sum ./*.zip > SHA256SUMS
+          cat SHA256SUMS
+
+      - name: Compose release notes
+        run: |
+          set -euo pipefail
+          TAG="v$(date -u +%Y.%m.%d)-${GITHUB_SHA::7}"
+          {
+            echo "Built once from \`${GITHUB_SHA}\` (${GITHUB_REF_NAME}) at $(date -u +%Y-%m-%dT%H:%M:%SZ)."
+            echo
+            echo "| Bundle | Size |"
+            echo "| :--- | ---: |"
+            for bundle in api dispatcher events worker; do
+              printf '| `%s.zip` | %s |\n' "$bundle" "$(du -h "bundles/${bundle}.zip" | cut -f1)"
+            done
+            echo
+            echo "Deploy this tag instead of rebuilding: \`gh release download ${TAG}\`."
+          } > release-notes.md
+          echo "TAG=${TAG}" >> "$GITHUB_ENV"
+          cat release-notes.md
+
+      - name: Publish tag and release assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            gh release upload "$TAG" bundles/*.zip bundles/SHA256SUMS --clobber
+          else
+            gh release create "$TAG" bundles/*.zip bundles/SHA256SUMS \
+              --target "$GITHUB_SHA" \
+              --title "$TAG" \
+              --notes-file release-notes.md
+          fi
+          {
+            echo "### Release \`$TAG\`"
+            echo
+            cat release-notes.md
+          } >> "$GITHUB_STEP_SUMMARY"
+
