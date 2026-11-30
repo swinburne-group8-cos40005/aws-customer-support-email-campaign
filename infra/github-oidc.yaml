@@ -1,0 +1,115 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >
+  csep-github-oidc stack. Creates the GitHub Actions OIDC provider and the
+  role the dev deploy workflow assumes, so no long-lived AWS access keys are
+  stored in GitHub. Trust is restricted to one repository and one environment.
+
+Parameters:
+  GitHubOrg:
+    Type: String
+    Default: swinburne-group8-cos40005
+    Description: GitHub organisation or user that owns the repository
+  GitHubRepo:
+    Type: String
+    Default: aws-customer-support-email-campaign
+    Description: Repository allowed to assume the deploy role
+  EnvironmentName:
+    Type: String
+    Default: dev
+    AllowedValues: [dev, staging, prod]
+    Description: GitHub environment in the trust subject (repo:...:environment:<name>)
+
+Resources:
+  GitHubOidcProvider:
+    Type: AWS::IAM::OIDCProvider
+    Properties:
+      Url: https://token.actions.githubusercontent.com
+      # ThumbprintList is omitted on purpose: IAM fetches the top intermediate
+      # CA thumbprint of the provider certificate, so GitHub certificate
+      # rotation does not invalidate this stack.
+      ClientIdList:
+        - sts.amazonaws.com
+      Tags:
+        - Key: Project
+          Value: csep
+        - Key: ManagedBy
+          Value: CloudFormation
+
+  DeployRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub csep-github-deploy-${EnvironmentName}
+      Description: !Sub GitHub Actions deploy role for the ${EnvironmentName} environment
+      MaxSessionDuration: 3600
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: GitHubActionsEnvironmentOnly
+            Effect: Allow
+            Principal:
+              Federated: !Ref GitHubOidcProvider
+            Action: sts:AssumeRoleWithWebIdentity
+            Condition:
+              StringEquals:
+                token.actions.githubusercontent.com:aud: sts.amazonaws.com
+                # Only jobs that run in this GitHub environment may assume the
+                # role. The environment itself is gated by required reviewers.
+                token.actions.githubusercontent.com:sub: !Sub "repo:${GitHubOrg}/${GitHubRepo}:environment:${EnvironmentName}"
+      # PowerUserAccess allows every service the csep-* stacks create while
+      # excluding IAM, Organizations and account-level actions. The inline
+      # policy below adds only the IAM actions CloudFormation needs to manage
+      # the stacks' own roles, scoped to csep-* role names.
+      ManagedPolicyArns:
+        - !Sub arn:${AWS::Partition}:iam::aws:policy/PowerUserAccess
+      Policies:
+        - PolicyName: csep-stack-iam
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: ManageCsepStackRoles
+                Effect: Allow
+                Action:
+                  - iam:CreateRole
+                  - iam:DeleteRole
+                  - iam:GetRole
+                  - iam:PassRole
+                  - iam:AttachRolePolicy
+                  - iam:DetachRolePolicy
+                  - iam:PutRolePolicy
+                  - iam:DeleteRolePolicy
+                  - iam:GetRolePolicy
+                  - iam:ListRolePolicies
+                  - iam:ListAttachedRolePolicies
+                  - iam:TagRole
+                  - iam:UntagRole
+                  - iam:UpdateAssumeRolePolicy
+                Resource: !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:role/csep-*
+              - Sid: CreateStackServiceLinkedRoles
+                Effect: Allow
+                Action: iam:CreateServiceLinkedRole
+                Resource: !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:role/aws-service-role/*
+                Condition:
+                  StringEquals:
+                    iam:AWSServiceName:
+                      - rds.amazonaws.com
+                      - cloudfront.amazonaws.com
+                      - apigateway.amazonaws.com
+              # The deploy role itself is named csep-github-*; keep it out of
+              # the ManageCsepStackRoles scope so a compromised workflow cannot
+              # attach a broader policy to its own role.
+              - Sid: DenySelfModification
+                Effect: Deny
+                Action: iam:*
+                Resource: !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:role/csep-github-*
+
+Outputs:
+  OidcProviderArn:
+    Description: ARN of the GitHub Actions OIDC provider
+    Value: !Ref GitHubOidcProvider
+    Export:
+      Name: !Sub csep-github-oidc-ProviderArn-${EnvironmentName}
+  DeployRoleArn:
+    Description: Role ARN for aws-actions/configure-aws-credentials (role-to-assume)
+    Value: !GetAtt DeployRole.Arn
+    Export:
+      Name: !Sub csep-github-oidc-DeployRoleArn-${EnvironmentName}
