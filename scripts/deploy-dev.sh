@@ -5,6 +5,12 @@
 #   VPC_ID=vpc-... SUBNET_IDS=subnet-a,subnet-b ./scripts/deploy-dev.sh
 #   FRONTEND_ORIGIN=https://dev.example.com VPC_ID=... ./scripts/deploy-dev.sh
 #
+# Region resolution (single source, issue #82): AWS_REGION, then
+# AWS_DEFAULT_REGION, then ap-southeast-2 (Sydney). The sandbox account
+# restricts SCP p-2hy9mp83 to ap-southeast-2, us-east-1 and us-west-2, and the
+# SES identity is verified in Sydney, so ap-southeast-1 is never a valid
+# fallback.
+#
 # Optional inputs unlock the stacks that are not needed for the API pass:
 #   ARTIFACT_KEY=api.zip                     csep-api
 #   DISPATCHER_ARTIFACT_KEY=dispatcher.zip   csep-dispatcher (#26; required for API)
@@ -25,7 +31,7 @@
 
 set -euo pipefail
 
-REGION="${AWS_REGION:-ap-southeast-1}"
+REGION="${AWS_REGION:-${AWS_DEFAULT_REGION:-ap-southeast-2}}"
 ENV_NAME="${ENVIRONMENT_NAME:-dev}"
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 TEMPLATE_DIR="${REPO_ROOT}/infra"
