@@ -142,6 +142,76 @@ jobs:
       - name: Deploy stacks
         run: ./scripts/deploy-dev.sh
 
+      - name: Read frontend runtime config
+        env:
+          TAG: ${{ steps.release.outputs.tag }}
+        run: |
+          set -euo pipefail
+          config=$(aws cloudformation describe-stacks --region "$AWS_REGION" \
+            --stack-name csep-api \
+            --query "Stacks[0].Outputs[?OutputKey=='FrontendConfig'].OutputValue" \
+            --output text)
+          if [ -z "$config" ] || [ "$config" = "None" ]; then
+            echo "::error::csep-api has no FrontendConfig output."
+            exit 1
+          fi
+          {
+            echo "VITE_COGNITO_USER_POOL_ID=$(printf '%s' "$config" | jq -r .cognitoUserPoolId)"
+            echo "VITE_COGNITO_CLIENT_ID=$(printf '%s' "$config" | jq -r .cognitoClientId)"
+            echo "VITE_COGNITO_DOMAIN=$(printf '%s' "$config" | jq -r .cognitoDomain)"
+            echo "VITE_API_BASE_URL=$(printf '%s' "$config" | jq -r .apiBaseUrl)"
+          } >> "$GITHUB_ENV"
+          echo "Frontend build will use the config for release ${TAG}"
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10.34.3
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: pnpm
+          cache-dependency-path: frontend/pnpm-lock.yaml
+
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: pnpm install --frozen-lockfile
+
+      - name: Build frontend
+        working-directory: frontend
+        run: pnpm run build
+
+      - name: Publish frontend to S3 and CloudFront
+        run: |
+          set -euo pipefail
+          bucket=$(aws cloudformation describe-stacks --region "$AWS_REGION" \
+            --stack-name csep-cloudfront \
+            --query "Stacks[0].Outputs[?OutputKey=='FrontendBucketName'].OutputValue" \
+            --output text)
+          distribution=$(aws cloudformation describe-stacks --region "$AWS_REGION" \
+            --stack-name csep-cloudfront \
+            --query "Stacks[0].Outputs[?OutputKey=='DistributionId'].OutputValue" \
+            --output text)
+          if [ -z "$bucket" ] || [ "$bucket" = "None" ] || [ -z "$distribution" ] || [ "$distribution" = "None" ]; then
+            echo "::error::csep-cloudfront outputs FrontendBucketName/DistributionId are missing."
+            exit 1
+          fi
+          # Vite fingerprints everything except index.html; cache those forever
+          # and keep the entry document revalidated so a deploy is visible at once.
+          aws s3 sync frontend/dist "s3://${bucket}" --delete \
+            --exclude index.html --cache-control "public,max-age=31536000,immutable"
+          aws s3 cp frontend/dist/index.html "s3://${bucket}/index.html" \
+            --cache-control "no-cache"
+          aws cloudfront create-invalidation \
+            --distribution-id "$distribution" --paths '/*' \
+            --query 'Invalidation.Id' --output text
+          {
+            echo "FRONTEND_BUCKET=${bucket}"
+            echo "FRONTEND_DISTRIBUTION=${distribution}"
+          } >> "$GITHUB_ENV"
+
       - name: Summarise deployment
         if: always()
         env:
@@ -155,6 +225,8 @@ jobs:
             echo "| Release | \`${TAG:-unknown}\` |"
             echo "| Region | \`${AWS_REGION:-unset}\` |"
             echo "| Commit | \`${GITHUB_SHA}\` |"
+            echo "| Frontend bucket | \`${FRONTEND_BUCKET:-not published}\` |"
+            echo "| Frontend distribution | \`${FRONTEND_DISTRIBUTION:-not published}\` |"
             echo
             echo "Stack status:"
             echo
