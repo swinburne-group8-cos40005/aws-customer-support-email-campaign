@@ -1,0 +1,156 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >
+  csep-vpc-endpoints stack (ADR-0004). Provisions AWS PrivateLink Interface
+  Endpoints so VPC-attached Lambdas (which have no public IPv4 addresses even
+  in default VPC subnets) can reach EventBridge Scheduler, Lambda, SQS, and SES
+  over private HTTPS (TCP 443) without a NAT Gateway or public RDS exposure.
+  Can be deployed with a single subnet on Free-Plan dev and deleted between
+  demo sessions for zero idle hourly cost.
+
+Parameters:
+  EnvironmentName:
+    Type: String
+    Default: dev
+    AllowedValues: [dev, staging, prod]
+  VpcId:
+    Type: AWS::EC2::VPC::Id
+    Description: VPC hosting RDS and Lambda ENIs
+  VpcCidrBlock:
+    Type: String
+    Description: IPv4 CIDR block of VpcId allowed to reach Interface Endpoint ENIs on TCP 443
+    AllowedPattern: "^([0-9]{1,3}\\.){3}[0-9]{1,3}/([0-9]|[1-2][0-9]|3[0-2])$"
+    ConstraintDescription: Must be a valid IPv4 CIDR block, e.g. 172.31.0.0/16
+  SubnetIds:
+    Type: List<AWS::EC2::Subnet::Id>
+    Description: >
+      One subnet on dev (Single-AZ Free Plan cost control) or 2+ subnets across
+      Availability Zones for high availability in staging/prod.
+  EnableSchedulerEndpoint:
+    Type: String
+    Default: "true"
+    AllowedValues: ["true", "false"]
+    Description: Enable com.amazonaws.<region>.scheduler Interface Endpoint for /schedule and /cancel
+  EnableLambdaEndpoint:
+    Type: String
+    Default: "true"
+    AllowedValues: ["true", "false"]
+    Description: Enable com.amazonaws.<region>.lambda Interface Endpoint for /send -> Dispatcher invoke
+  EnableSqsEndpoint:
+    Type: String
+    Default: "true"
+    AllowedValues: ["true", "false"]
+    Description: Enable com.amazonaws.<region>.sqs Interface Endpoint for Dispatcher SendMessage
+  EnableSesEndpoint:
+    Type: String
+    Default: "true"
+    AllowedValues: ["true", "false"]
+    Description: Enable com.amazonaws.<region>.email Interface Endpoint for Worker SES SendEmail API
+
+Conditions:
+  CreateSchedulerEndpoint: !Equals [!Ref EnableSchedulerEndpoint, "true"]
+  CreateLambdaEndpoint: !Equals [!Ref EnableLambdaEndpoint, "true"]
+  CreateSqsEndpoint: !Equals [!Ref EnableSqsEndpoint, "true"]
+  CreateSesEndpoint: !Equals [!Ref EnableSesEndpoint, "true"]
+
+Resources:
+  # Restricts PrivateLink ENI access to intra-VPC TLS traffic rather than 0.0.0.0/0.
+  VpcEndpointsSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: !Sub csep-vpc-endpoints-tls-${EnvironmentName}
+      VpcId: !Ref VpcId
+      SecurityGroupIngress:
+        - Description: Allow HTTPS from workloads inside the application VPC
+          IpProtocol: tcp
+          FromPort: 443
+          ToPort: 443
+          CidrIp: !Ref VpcCidrBlock
+      Tags:
+        - Key: Name
+          Value: !Sub csep-vpc-endpoints-sg-${EnvironmentName}
+
+  # PrivateDnsEnabled lets @aws-sdk/* resolve standard regional AWS hostnames directly
+  # to the PrivateLink ENIs with zero backend code changes.
+  SchedulerVpcEndpoint:
+    Type: AWS::EC2::VPCEndpoint
+    Condition: CreateSchedulerEndpoint
+    Properties:
+      VpcEndpointType: Interface
+      VpcId: !Ref VpcId
+      ServiceName: !Sub "com.amazonaws.${AWS::Region}.scheduler"
+      PrivateDnsEnabled: true
+      SubnetIds: !Ref SubnetIds
+      SecurityGroupIds:
+        - !GetAtt VpcEndpointsSecurityGroup.GroupId
+      Tags:
+        - Key: Name
+          Value: !Sub csep-scheduler-vpce-${EnvironmentName}
+
+  LambdaVpcEndpoint:
+    Type: AWS::EC2::VPCEndpoint
+    Condition: CreateLambdaEndpoint
+    Properties:
+      VpcEndpointType: Interface
+      VpcId: !Ref VpcId
+      ServiceName: !Sub "com.amazonaws.${AWS::Region}.lambda"
+      PrivateDnsEnabled: true
+      SubnetIds: !Ref SubnetIds
+      SecurityGroupIds:
+        - !GetAtt VpcEndpointsSecurityGroup.GroupId
+      Tags:
+        - Key: Name
+          Value: !Sub csep-lambda-vpce-${EnvironmentName}
+
+  SqsVpcEndpoint:
+    Type: AWS::EC2::VPCEndpoint
+    Condition: CreateSqsEndpoint
+    Properties:
+      VpcEndpointType: Interface
+      VpcId: !Ref VpcId
+      ServiceName: !Sub "com.amazonaws.${AWS::Region}.sqs"
+      PrivateDnsEnabled: true
+      SubnetIds: !Ref SubnetIds
+      SecurityGroupIds:
+        - !GetAtt VpcEndpointsSecurityGroup.GroupId
+      Tags:
+        - Key: Name
+          Value: !Sub csep-sqs-vpce-${EnvironmentName}
+
+  # AWS PrivateLink exposes the HTTPS SES API under `.email` (distinct from `.email-smtp`).
+  SesVpcEndpoint:
+    Type: AWS::EC2::VPCEndpoint
+    Condition: CreateSesEndpoint
+    Properties:
+      VpcEndpointType: Interface
+      VpcId: !Ref VpcId
+      ServiceName: !Sub "com.amazonaws.${AWS::Region}.email"
+      PrivateDnsEnabled: true
+      SubnetIds: !Ref SubnetIds
+      SecurityGroupIds:
+        - !GetAtt VpcEndpointsSecurityGroup.GroupId
+      Tags:
+        - Key: Name
+          Value: !Sub csep-ses-vpce-${EnvironmentName}
+
+Outputs:
+  VpcEndpointsSecurityGroupId:
+    Description: Security group protecting the VPC Interface Endpoint ENIs
+    Value: !GetAtt VpcEndpointsSecurityGroup.GroupId
+    Export:
+      Name: csep-vpc-endpoints-SecurityGroupId
+  SchedulerVpcEndpointId:
+    Condition: CreateSchedulerEndpoint
+    Description: VPC Interface Endpoint ID for EventBridge Scheduler
+    Value: !Ref SchedulerVpcEndpoint
+  LambdaVpcEndpointId:
+    Condition: CreateLambdaEndpoint
+    Description: VPC Interface Endpoint ID for AWS Lambda Invoke
+    Value: !Ref LambdaVpcEndpoint
+  SqsVpcEndpointId:
+    Condition: CreateSqsEndpoint
+    Description: VPC Interface Endpoint ID for Amazon SQS
+    Value: !Ref SqsVpcEndpoint
+  SesVpcEndpointId:
+    Condition: CreateSesEndpoint
+    Description: VPC Interface Endpoint ID for Amazon SES HTTPS API
+    Value: !Ref SesVpcEndpoint
