@@ -13,7 +13,7 @@ Do not leave placeholders in the committed copy — an evidence record with
 | AWS account | `<account-id>` |
 | Region | `<aws-region>` |
 | Deploying identity | `<arn:aws:iam::...:user/...>` |
-| Script | `infra/deploy-dev.sh` @ commit `<sha>` |
+| Script | `scripts/deploy-dev.sh` @ commit `<sha>` |
 
 ## Stack status after deploy
 

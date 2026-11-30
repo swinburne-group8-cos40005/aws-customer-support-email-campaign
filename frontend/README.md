@@ -15,6 +15,29 @@ pnpm build          # production build in dist/
 pnpm typecheck      # tsc --noEmit
 ```
 
+## CI and quality checks
+
+Pull requests and pushes to `main` touching `frontend/**` run the `frontend-ci`
+job in `.github/workflows/ci.yml` on **Node.js 24** with **pnpm 10.34.3**
+(matching `frontend/.mise.toml`):
+
+- **Required gates (blocking):**
+  - `pnpm install --frozen-lockfile` — verifies dependency reproducibility against `pnpm-lock.yaml`
+  - `pnpm run --if-present test` — executes Node unit tests when present in `package.json`
+  - `pnpm run typecheck` — runs `tsc --noEmit`
+  - `pnpm run build` — runs `vite build`
+- **Advisory check (non-blocking warning):**
+  - `pnpm exec oxfmt --check src` — surfaces formatting drift without blocking unrelated PRs
+
+Run the full check suite locally before pushing:
+
+```bash
+pnpm install --frozen-lockfile
+pnpm run --if-present test
+pnpm run typecheck
+pnpm run build
+```
+
 ## Cognito and API configuration
 
 The app signs users in directly with the existing Cognito user pool using

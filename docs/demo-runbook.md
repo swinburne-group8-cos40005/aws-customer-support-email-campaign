@@ -4,7 +4,7 @@ A repeatable walkthrough of the Customer Support Email Campaign Platform: US01�
 Week 11 advanced features, and the failure / DLQ recovery story.
 
 - **Target length:** 9–10 minutes (a 5-minute cut is listed in §3).
-- **Environment:** `dev` stack set, region `ap-southeast-1` (see `infra/deploy-dev.sh`).
+- **Environment:** `dev` stack set, region `ap-southeast-1` (see `scripts/deploy-dev.sh`).
 - **Related docs:** [user stories](user-story.md) · [email state machine](email-state-machine.md) ·
   [API contract](api-contract.md) · [infra runbook](../infra/README.md) ·
   [ADR-0007 (DLQ policy)](adr/ADR-0007-ses-event-routing-via-sns-and-dlq-redrive.md)
@@ -236,7 +236,7 @@ Before the demo, open each and confirm it resolves and is current:
       `csep-messaging` as pending and `backend/` as "in review"; update to match the deployed stacks).
 - [ ] `docs/README.md`: the index lists every ADR and evidence file, including `api-stats-dashboard-2026-11-21.md`
       and this runbook.
-- [ ] `infra/README.md`: deploy order matches `infra/deploy-dev.sh` (including the frontend hosting stack, if added).
+- [ ] `infra/README.md`: deploy order matches `scripts/deploy-dev.sh` (including the frontend hosting stack, if added).
 - [ ] `docs/api-contract.md`: v1.2.0, the statistics endpoints (§2.6) are present.
 
 ## 10. Rehearsal log

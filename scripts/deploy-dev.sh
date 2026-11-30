@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Deploy the Week 10 csep-* stacks to the dev environment, in order.
 #
-# Usage:
-#   VPC_ID=vpc-... SUBNET_IDS=subnet-a,subnet-b ./infra/deploy-dev.sh
-#   FRONTEND_ORIGIN=https://dev.example.com VPC_ID=... ./infra/deploy-dev.sh
+# Usage (from the repository root):
+#   VPC_ID=vpc-... SUBNET_IDS=subnet-a,subnet-b ./scripts/deploy-dev.sh
+#   FRONTEND_ORIGIN=https://dev.example.com VPC_ID=... ./scripts/deploy-dev.sh
 #
 # Optional inputs unlock the stacks that are not needed for the API pass:
 #   ARTIFACT_KEY=api.zip                     csep-api
@@ -27,7 +27,8 @@ set -euo pipefail
 
 REGION="${AWS_REGION:-ap-southeast-1}"
 ENV_NAME="${ENVIRONMENT_NAME:-dev}"
-TEMPLATE_DIR="$(dirname "$0")"
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+TEMPLATE_DIR="${REPO_ROOT}/infra"
 
 : "${VPC_ID:?Set VPC_ID (e.g. vpc-0123...)}"
 : "${SUBNET_IDS:?Set SUBNET_IDS (two private subnets, comma-separated)}"
