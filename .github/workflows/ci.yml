@@ -297,12 +297,18 @@ jobs:
         working-directory: bundles
         run: |
           set -euo pipefail
-          for bundle in api dispatcher events worker; do
+          # api/dispatcher/events exist on main today. worker.zip lands with the
+          # Worker Lambda (#100); until then it is published when present, not
+          # required, so this job does not block on that PR.
+          for bundle in api dispatcher events; do
             if [ ! -s "${bundle}.zip" ]; then
               echo "Missing or empty ${bundle}.zip" >&2
               exit 1
             fi
           done
+          if [ ! -s worker.zip ]; then
+            echo "worker.zip is not packaged yet (Worker Lambda lands with #100); publishing the other bundles."
+          fi
           sha256sum ./*.zip > SHA256SUMS
           cat SHA256SUMS
 
@@ -315,8 +321,8 @@ jobs:
             echo
             echo "| Bundle | Size |"
             echo "| :--- | ---: |"
-            for bundle in api dispatcher events worker; do
-              printf '| `%s.zip` | %s |\n' "$bundle" "$(du -h "bundles/${bundle}.zip" | cut -f1)"
+            for bundle in bundles/*.zip; do
+              printf '| `%s` | %s |\n' "$(basename "$bundle")" "$(du -h "$bundle" | cut -f1)"
             done
             echo
             echo "Deploy this tag instead of rebuilding: \`gh release download ${TAG}\`."
