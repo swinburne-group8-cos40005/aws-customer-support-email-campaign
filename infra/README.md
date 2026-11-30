@@ -319,7 +319,7 @@ aws cloudformation deploy \
     GitHubRepo=aws-customer-support-email-campaign
 ```
 
-- **Trust:** `sts:AssumeRoleWithWebIdentity` from `token.actions.githubusercontent.com`, with `aud = sts.amazonaws.com` and `sub = repo:<org>/<repo>:environment:dev`. A job that is not running in the `dev` GitHub environment cannot assume the role, even from this repository.
+- **Trust:** `sts:AssumeRoleWithWebIdentity` from `token.actions.githubusercontent.com`, with `aud = sts.amazonaws.com` and `sub` pinned to this repository's `dev` environment. Both subject formats are accepted: `repo:<org>/<repo>:environment:dev` and GitHub's immutable format `repo:<org>@<owner-id>/<repo>@<repo-id>:environment:dev`, which repositories created after 2026-07-15 always use. A job that is not running in the `dev` GitHub environment cannot assume the role, even from this repository.
 - **Permissions:** `PowerUserAccess` covers every service the `csep-*` stacks create (CloudFormation, S3, Cognito, RDS, EC2, Lambda, SQS/SNS, Scheduler, API Gateway, CloudFront, Logs, CloudWatch, SES) while excluding IAM and Organizations. An inline policy adds only the IAM actions CloudFormation needs to manage the stacks' own roles, scoped to `role/csep-*`, plus service-linked roles for RDS, CloudFront and API Gateway. A `Deny` on `role/csep-github-*` stops the workflow from modifying the deploy role itself.
 - **Outputs:** `csep-github-oidc-DeployRoleArn-dev` is the value for the `AWS_DEPLOY_ROLE_ARN` repository variable used by the deploy workflow; `csep-github-oidc-ProviderArn-dev` identifies the provider.
 
