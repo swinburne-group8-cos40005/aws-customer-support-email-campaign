@@ -325,6 +325,37 @@ aws cloudformation deploy \
 
 Tighten `PowerUserAccess` to an explicit service/action list once the deploy workflow has run against every stack.
 
+## Automated dev deploy (GitHub Actions)
+
+`.github/workflows/deploy-dev.yml` deploys one release tag to `dev`. It is manual-only for now; enable `push` on `main` once the path has run cleanly a few times.
+
+1. `workflow_dispatch` with an optional `tag` input (empty = latest release).
+2. The job runs in the `dev` environment, so a required reviewer approves before any credential is issued.
+3. `aws-actions/configure-aws-credentials` assumes `csep-github-deploy-dev` through OIDC (`id-token: write`).
+4. The release assets are downloaded, checked against `SHA256SUMS`, uploaded to `s3://<artifact-bucket>/releases/<tag>/`, and passed to `scripts/deploy-dev.sh` as `ARTIFACT_KEY`, `DISPATCHER_ARTIFACT_KEY`, `EVENT_HANDLER_ARTIFACT_KEY` (and `WORKER_ARTIFACT_KEY` when the release contains it).
+5. `API_ID` is read from the existing `csep-observability` stack (falling back to `apigatewayv2 get-apis`), and `SNS_TOPIC_ARN` from `csep-feedback`, so they are not duplicated as variables.
+6. The script prints every stack status and the job fails when a stack it deployed is not complete.
+
+Repository configuration used by the workflow:
+
+| Name | Kind | Value |
+| :--- | :--- | :--- |
+| `AWS_REGION` | variable | `ap-southeast-2` |
+| `AWS_DEPLOY_ROLE_ARN` | variable | `csep-github-oidc` `DeployRoleArn` output |
+| `VPC_ID` | variable | dev VPC |
+| `SUBNET_IDS` | variable | comma-separated dev subnets |
+| `MANAGER_EMAIL` | `dev` environment secret | alarm recipient; kept out of public variables |
+
+Trigger and roll back:
+
+```sh
+gh workflow run deploy-dev                          # latest release
+gh workflow run deploy-dev -f tag=v2026.11.30-abc1234
+gh run watch
+```
+
+Rolling back is running the same workflow with an older tag; no image rebuild and no branch checkout is involved.
+
 ## Design notes
 
 - **IAM auth at the Proxy (`IAMAuth: REQUIRED`, `RequireTLS: true`):** the Lambda signs a short-lived IAM token as `csep_app`; the backend connect layer must generate a token per connection and set `ssl: 'require'` in the `pg` config. Local development remains plain `DATABASE_URL` to local Postgres (D3).

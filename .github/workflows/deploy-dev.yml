@@ -1,0 +1,166 @@
+name: deploy-dev
+
+# Manual first, by design: a required reviewer approves the run in the `dev`
+# environment, then the job assumes the OIDC role and deploys a tagged
+# release. Auto-deploy on merge can be enabled once this path is stable.
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to deploy (leave empty for the latest release)"
+        required: false
+        type: string
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: deploy-dev
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: deploy dev
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    environment: dev
+    env:
+      AWS_REGION: ${{ vars.AWS_REGION }}
+      AWS_DEPLOY_ROLE_ARN: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+      VPC_ID: ${{ vars.VPC_ID }}
+      SUBNET_IDS: ${{ vars.SUBNET_IDS }}
+      MANAGER_EMAIL: ${{ secrets.MANAGER_EMAIL }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Check deploy configuration
+        run: |
+          set -euo pipefail
+          for name in AWS_REGION AWS_DEPLOY_ROLE_ARN VPC_ID SUBNET_IDS MANAGER_EMAIL; do
+            if [ -z "${!name:-}" ]; then
+              echo "::error::${name} is not configured (repository variable or dev environment secret)."
+              exit 1
+            fi
+          done
+
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Resolve release tag
+        id: release
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          tag="$INPUT_TAG"
+          if [ -z "$tag" ]; then
+            tag=$(gh release view --json tagName --jq .tagName)
+          fi
+          if ! gh release view "$tag" --json tagName --jq .tagName > /dev/null; then
+            echo "::error::Release ${tag} does not exist."
+            exit 1
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "Deploying release ${tag}"
+
+      - name: Configure AWS credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ env.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+          role-session-name: csep-deploy-dev
+
+      - name: Verify assumed identity
+        run: aws sts get-caller-identity --query Arn --output text
+
+      - name: Download release bundles
+        env:
+          TAG: ${{ steps.release.outputs.tag }}
+        run: |
+          set -euo pipefail
+          mkdir -p release
+          gh release download "$TAG" --dir release --pattern '*.zip' --pattern 'SHA256SUMS'
+          (cd release && sha256sum -c SHA256SUMS)
+
+      - name: Stage bundles in the artifact bucket
+        env:
+          TAG: ${{ steps.release.outputs.tag }}
+        run: |
+          set -euo pipefail
+          BUCKET=$(aws cloudformation list-exports --region "$AWS_REGION" \
+            --query "Exports[?Name=='csep-artifact-CodeBucketName'].Value | [0]" --output text)
+          if [ -z "$BUCKET" ] || [ "$BUCKET" = "None" ]; then
+            echo "::error::csep-artifact export not found; deploy csep-artifact first."
+            exit 1
+          fi
+          for bundle in api dispatcher events worker; do
+            if [ -f "release/${bundle}.zip" ]; then
+              aws s3 cp "release/${bundle}.zip" \
+                "s3://${BUCKET}/releases/${TAG}/${bundle}.zip" --only-show-errors
+            fi
+          done
+          {
+            echo "ARTIFACT_KEY=releases/${TAG}/api.zip"
+            echo "DISPATCHER_ARTIFACT_KEY=releases/${TAG}/dispatcher.zip"
+            echo "EVENT_HANDLER_ARTIFACT_KEY=releases/${TAG}/events.zip"
+          } >> "$GITHUB_ENV"
+          if [ -f "release/worker.zip" ]; then
+            echo "WORKER_ARTIFACT_KEY=releases/${TAG}/worker.zip" >> "$GITHUB_ENV"
+          fi
+
+      - name: Resolve live stack inputs
+        run: |
+          set -euo pipefail
+          # API_ID and SNS_TOPIC_ARN already exist in the dev account. Read them
+          # from the stacks that own them instead of duplicating variables.
+          api_id=$(aws cloudformation describe-stacks --region "$AWS_REGION" \
+            --stack-name csep-observability \
+            --query "Stacks[0].Parameters[?ParameterKey=='ApiId'].ParameterValue | [0]" \
+            --output text 2>/dev/null || true)
+          if [ -z "$api_id" ] || [ "$api_id" = "None" ]; then
+            api_id=$(aws apigatewayv2 get-apis --region "$AWS_REGION" \
+              --query "Items[?Name=='csep-api-dev'].ApiId | [0]" \
+              --output text 2>/dev/null || true)
+          fi
+          if [ -z "$api_id" ] || [ "$api_id" = "None" ]; then
+            echo "::error::Could not resolve the csep-api id; deploy csep-api before csep-observability."
+            exit 1
+          fi
+          sns_topic=$(aws cloudformation describe-stacks --region "$AWS_REGION" \
+            --stack-name csep-feedback \
+            --query "Stacks[0].Parameters[?ParameterKey=='SnsTopicArn'].ParameterValue | [0]" \
+            --output text 2>/dev/null || true)
+          if [ "$sns_topic" = "None" ]; then
+            sns_topic=""
+          fi
+          {
+            echo "API_ID=${api_id}"
+            echo "SNS_TOPIC_ARN=${sns_topic}"
+          } >> "$GITHUB_ENV"
+
+      - name: Deploy stacks
+        run: ./scripts/deploy-dev.sh
+
+      - name: Summarise deployment
+        if: always()
+        env:
+          TAG: ${{ steps.release.outputs.tag }}
+        run: |
+          {
+            echo "### deploy-dev"
+            echo
+            echo "| Field | Value |"
+            echo "| :--- | :--- |"
+            echo "| Release | \`${TAG:-unknown}\` |"
+            echo "| Region | \`${AWS_REGION:-unset}\` |"
+            echo "| Commit | \`${GITHUB_SHA}\` |"
+            echo
+            echo "Stack status:"
+            echo
+            echo '```'
+            aws cloudformation describe-stacks --region "$AWS_REGION" \
+              --query "Stacks[?starts_with(StackName, 'csep-')].[StackName, StackStatus]" \
+              --output text 2>/dev/null | sort || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"

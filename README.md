@@ -67,7 +67,9 @@ runs that order end to end, including `csep-cloudfront`, and reports every stack
 (`api.zip`, `dispatcher.zip`, `events.zip`, plus `worker.zip` once the Worker
 Lambda lands) and `SHA256SUMS` as a GitHub Release tagged
 `vYYYY.MM.DD-<short-sha>`. Deploys download the tagged release instead of
-rebuilding, so rolling back is deploying the previous tag.
+rebuilding, so rolling back is deploying the previous tag. The manual,
+reviewer-gated `deploy-dev` workflow applies a tag to the dev account; see
+[infra/README.md](infra/README.md).
 
 ## Key documents
 
