@@ -40,6 +40,7 @@ database bootstrap through a temporary SSM tunnel, is in
 | `db/` | PostgreSQL schema and seed scripts |
 | `docs/` | Specifications, ADRs, design notes, meeting minutes, and early Figma UI design prototype screenshots — indexed in [docs/README.md](docs/README.md) |
 | `tests/` | DDL validation harness for `db/schema.sql` |
+| `scripts/` | Repo-level helper scripts (dev deploy) |
 | `src/` | Python prototype, superseded by `backend/` (tracked in #41) |
 | `.github/` | PR template, CODEOWNERS, CI gate (`ci.yml`: backend, database, frontend, cfn-lint) |
 
