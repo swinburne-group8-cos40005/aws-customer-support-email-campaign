@@ -15,6 +15,7 @@ Templates implement ADR-0004 (CloudFormation YAML, stacks named `csep-<concern>`
 | `dispatcher.yaml` | `csep-dispatcher` | EventBridge Scheduler, Dispatcher Lambda, send SQS queue + DLQ | this PR (#26) |
 | `feedback.yaml` | `csep-feedback` | Feedback SQS queue + DLQ subscribed to an external SNS topic, EventHandler Lambda | this PR (#26) |
 | `observability.yaml` | `csep-observability` | Log groups, metric filters, alarms, manager alerting and the campaign dashboard | merged (#27, #28) |
+| `github-oidc.yaml` | `csep-github-oidc` | GitHub Actions OIDC provider and the dev deploy role (account-level, one-time) | new (#117) |
 
 ## Environment inputs
 
@@ -302,6 +303,27 @@ aws cloudformation deploy \
     MainQueueName=csep-send-queue-dev \
     DeadLetterQueueName=csep-send-dlq-dev
 ```
+
+## GitHub OIDC deploy role (one-time, account-level)
+
+`infra/github-oidc.yaml` replaces long-lived access keys for the deploy workflow. It is not part of the application deploy order: deploy it once per account, then give the workflow the role ARN.
+
+```sh
+aws cloudformation deploy \
+  --stack-name csep-github-oidc \
+  --template-file infra/github-oidc.yaml \
+  --capabilities CAPABILITY_IAM \
+  --parameter-overrides \
+    EnvironmentName=dev \
+    GitHubOrg=swinburne-group8-cos40005 \
+    GitHubRepo=aws-customer-support-email-campaign
+```
+
+- **Trust:** `sts:AssumeRoleWithWebIdentity` from `token.actions.githubusercontent.com`, with `aud = sts.amazonaws.com` and `sub = repo:<org>/<repo>:environment:dev`. A job that is not running in the `dev` GitHub environment cannot assume the role, even from this repository.
+- **Permissions:** `PowerUserAccess` covers every service the `csep-*` stacks create (CloudFormation, S3, Cognito, RDS, EC2, Lambda, SQS/SNS, Scheduler, API Gateway, CloudFront, Logs, CloudWatch, SES) while excluding IAM and Organizations. An inline policy adds only the IAM actions CloudFormation needs to manage the stacks' own roles, scoped to `role/csep-*`, plus service-linked roles for RDS, CloudFront and API Gateway. A `Deny` on `role/csep-github-*` stops the workflow from modifying the deploy role itself.
+- **Outputs:** `csep-github-oidc-DeployRoleArn-dev` is the value for the `AWS_DEPLOY_ROLE_ARN` repository variable used by the deploy workflow; `csep-github-oidc-ProviderArn-dev` identifies the provider.
+
+Tighten `PowerUserAccess` to an explicit service/action list once the deploy workflow has run against every stack.
 
 ## Design notes
 
