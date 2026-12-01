@@ -1,5 +1,7 @@
 import { useState } from "react"
 import { CustomerPreferencesPanel } from "@/components/audience/CustomerPreferencesPanel"
+import { SegmentEditorModal } from "@/components/audience/SegmentEditorModal"
+import { SegmentMembersModal } from "@/components/audience/SegmentMembersModal"
 import { AddSegmentButton } from "@/components/ui/AddSegmentButton"
 import { Button } from "@/components/ui/Button"
 import { Icon } from "@/components/ui/Icon"
@@ -9,6 +11,7 @@ import {
   type ApiSegment,
   type CreateSegmentBody,
   type SegmentPreview,
+  type UpdateSegmentBody,
 } from "@/lib/api"
 import { formatDateTime } from "@/utils/format"
 import { formatRulesSummary } from "@/utils/segmentRules"
@@ -28,6 +31,11 @@ export function AudiencePage({
   const [previews, setPreviews] = useState<Record<string, SegmentPreview>>({})
   const [previewLoadingId, setPreviewLoadingId] = useState<string | null>(null)
   const [previewError, setPreviewError] = useState("")
+  const [actionError, setActionError] = useState("")
+  const [editorTarget, setEditorTarget] = useState<ApiSegment | null>(null)
+  const [membersTarget, setMembersTarget] = useState<ApiSegment | null>(null)
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null)
+  const [deletingId, setDeletingId] = useState<string | null>(null)
 
   const visible = segments.filter((segment) =>
     `${segment.name} ${segment.description ?? ""}`
@@ -49,6 +57,38 @@ export function AudiencePage({
       )
     } finally {
       setPreviewLoadingId(null)
+    }
+  }
+
+  async function updateSegment(id: string, body: UpdateSegmentBody) {
+    await campaignApi.updateSegment(id, body)
+    setPreviews((current) => {
+      const next = { ...current }
+      delete next[id]
+      return next
+    })
+    await onReload()
+  }
+
+  async function deleteSegment(id: string) {
+    setDeletingId(id)
+    setActionError("")
+    try {
+      await campaignApi.deleteSegment(id)
+      setConfirmDeleteId(null)
+      setPreviews((current) => {
+        const next = { ...current }
+        delete next[id]
+        return next
+      })
+      await onReload()
+    } catch (cause) {
+      setActionError(
+        cause instanceof Error ? cause.message : "Could not delete this segment.",
+      )
+      setConfirmDeleteId(null)
+    } finally {
+      setDeletingId(null)
     }
   }
 
@@ -100,6 +140,15 @@ export function AudiencePage({
           </p>
         )}
 
+        {actionError && (
+          <p
+            className="border-b border-[#FECACA] bg-[#FEF2F2] px-5 py-3 text-xs font-medium text-[#B91C1C]"
+            role="alert"
+          >
+            {actionError}
+          </p>
+        )}
+
         {loading && segments.length === 0 ? (
           <p className="p-5 text-sm text-[#625E6B]">Loading segments…</p>
         ) : visible.length > 0 ? (
@@ -135,15 +184,68 @@ export function AudiencePage({
                       </div>
                     </div>
 
-                    <Button
-                      disabled={isPreviewing}
-                      onClick={() => void runPreview(segment.segmentId)}
-                      variant="secondary"
-                    >
-                      <Icon name="eye" size={14} />{" "}
-                      {isPreviewing ? "Calculating…" : "Preview audience"}
-                    </Button>
+                    <div className="flex flex-wrap items-center gap-2 sm:justify-end">
+                      <Button
+                        onClick={() => setMembersTarget(segment)}
+                        variant="secondary"
+                      >
+                        <Icon name="users" size={14} /> Manage members
+                      </Button>
+                      <Button
+                        disabled={isPreviewing}
+                        onClick={() => void runPreview(segment.segmentId)}
+                        variant="secondary"
+                      >
+                        <Icon name="eye" size={14} />{" "}
+                        {isPreviewing ? "Calculating…" : "Preview audience"}
+                      </Button>
+                      <button
+                        aria-label={`Edit ${segment.name}`}
+                        className="flex size-9 items-center justify-center rounded-lg border border-[#E1DFE5] text-[#625E6B] hover:bg-[#F0EFF2]"
+                        onClick={() => setEditorTarget(segment)}
+                        title="Edit segment"
+                        type="button"
+                      >
+                        <Icon name="edit" size={15} />
+                      </button>
+                      <button
+                        aria-label={`Delete ${segment.name}`}
+                        className="flex size-9 items-center justify-center rounded-lg border border-[#E1DFE5] text-[#625E6B] hover:border-[#FECACA] hover:bg-[#FEF2F2] hover:text-[#B91C1C]"
+                        onClick={() => {
+                          setActionError("")
+                          setConfirmDeleteId(segment.segmentId)
+                        }}
+                        title="Delete segment"
+                        type="button"
+                      >
+                        <Icon name="trash" size={15} />
+                      </button>
+                    </div>
                   </div>
+
+                  {confirmDeleteId === segment.segmentId && (
+                    <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[#FECACA] bg-[#FEF2F2] px-3.5 py-3">
+                      <p className="text-xs text-[#7F1D1D]">
+                        Delete this segment? Customers will be removed from it.
+                      </p>
+                      <div className="flex gap-2">
+                        <Button
+                          disabled={deletingId === segment.segmentId}
+                          onClick={() => setConfirmDeleteId(null)}
+                          variant="secondary"
+                        >
+                          Cancel
+                        </Button>
+                        <Button
+                          className="bg-[#B91C1C] hover:bg-[#991B1B]"
+                          disabled={deletingId === segment.segmentId}
+                          onClick={() => void deleteSegment(segment.segmentId)}
+                        >
+                          {deletingId === segment.segmentId ? "Deleting…" : "Delete segment"}
+                        </Button>
+                      </div>
+                    </div>
+                  )}
 
                   {preview && (
                     <div className="mt-4 grid gap-3 rounded-xl border border-[#ECEAEF] bg-[#FAF9FB] p-3.5 text-xs sm:grid-cols-4">
@@ -187,6 +289,19 @@ export function AudiencePage({
       </section>
 
       <CustomerPreferencesPanel />
+      {editorTarget && (
+        <SegmentEditorModal
+          onClose={() => setEditorTarget(null)}
+          onSave={updateSegment}
+          segment={editorTarget}
+        />
+      )}
+      {membersTarget && (
+        <SegmentMembersModal
+          onClose={() => setMembersTarget(null)}
+          segment={membersTarget}
+        />
+      )}
     </main>
   )
 }
