@@ -218,7 +218,8 @@ deploy_stack csep-data \
         "BootstrapSecurityGroupId=${BOOTSTRAP_SECURITY_GROUP_ID:-}"
 
 # 4b. VPC Interface Endpoints — PrivateLink ENIs so in-VPC Lambdas can reach
-#     EventBridge Scheduler, Lambda, SQS, and SES without a NAT Gateway (#103).
+#     EventBridge Scheduler, Lambda, SQS, SES and Secrets Manager without a
+#     NAT Gateway (#103).
 if [ -f "${TEMPLATE_DIR}/vpc-endpoints.yaml" ] && [ "${ENABLE_VPC_ENDPOINTS:-true}" = "true" ]; then
     ENDPOINT_SUBNETS="$(resolve_vpc_endpoint_subnets)"
     deploy_stack csep-vpc-endpoints \
@@ -226,7 +227,8 @@ if [ -f "${TEMPLATE_DIR}/vpc-endpoints.yaml" ] && [ "${ENABLE_VPC_ENDPOINTS:-tru
             "EnvironmentName=${ENV_NAME}" \
             "VpcId=${VPC_ID}" \
             "VpcCidrBlock=${RESOLVED_VPC_CIDR}" \
-            "SubnetIds=${ENDPOINT_SUBNETS}"
+            "SubnetIds=${ENDPOINT_SUBNETS}" \
+            "EnableSecretsManagerEndpoint=${ENABLE_SECRETS_MANAGER_ENDPOINT:-true}"
 else
     echo "── Skipping csep-vpc-endpoints (ENABLE_VPC_ENDPOINTS=${ENABLE_VPC_ENDPOINTS:-true}) ──"
 fi

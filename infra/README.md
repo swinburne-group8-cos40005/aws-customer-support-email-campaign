@@ -10,7 +10,7 @@ Templates implement ADR-0004 (CloudFormation YAML, stacks named `csep-<concern>`
 | `cloudfront.yaml` | `csep-cloudfront` | Private frontend S3 bucket and CloudFront distribution | new |
 | `auth.yaml` | `csep-auth` | Cognito user pool + OAuth domain + web app client (SRP, refresh rotation, revocation) | merged (#9) |
 | `data.yaml` | `csep-data` | Aurora Serverless v2 cluster and instance, RDS Proxy, managed master and app-user secrets | merged (#4) |
-| `vpc-endpoints.yaml` | `csep-vpc-endpoints` | PrivateLink Interface Endpoints (`scheduler`, `lambda`, `sqs`, `email`) for in-VPC Lambda egress | new (#103) |
+| `vpc-endpoints.yaml` | `csep-vpc-endpoints` | PrivateLink Interface Endpoints (`scheduler`, `lambda`, `sqs`, `email`, `secretsmanager`) for in-VPC Lambda egress | new (#103) |
 | `api.yaml` | `csep-api` | HTTP API, JWT authorizer, campaign Lambdas, scoped `rds-db:connect` role | merged (#5) |
 | `dispatcher.yaml` | `csep-dispatcher` | EventBridge Scheduler, Dispatcher Lambda, send SQS queue + DLQ | this PR (#26) |
 | `ses.yaml` | `csep-ses` | SES configuration set, SNS events topic, and send/delivery/bounce/complaint event destination | this PR (#54, #59) |
@@ -208,7 +208,7 @@ aws cloudformation deploy \
 
 ### 3b. csep-vpc-endpoints
 
-VPC-attached Lambdas do not receive public IPv4 addresses even in default VPC subnets, so outbound HTTPS calls to AWS service endpoints time out without a NAT Gateway or PrivateLink Interface Endpoints. `csep-vpc-endpoints` provisions Interface Endpoints (`scheduler`, `lambda`, `sqs`, and `email` for SES HTTPS API) with `PrivateDnsEnabled: true` so the existing AWS SDK clients route over private TCP 443 inside the VPC with zero backend code changes and without exposing RDS publicly (`PubliclyAccessible: false`).
+VPC-attached Lambdas do not receive public IPv4 addresses even in default VPC subnets, so outbound HTTPS calls to AWS service endpoints time out without a NAT Gateway or PrivateLink Interface Endpoints. `csep-vpc-endpoints` provisions Interface Endpoints (`scheduler`, `lambda`, `sqs`, `email` for the SES HTTPS API, and `secretsmanager` for the unsubscribe signing key) with `PrivateDnsEnabled: true` so the existing AWS SDK clients route over private TCP 443 inside the VPC with zero backend code changes and without exposing RDS publicly (`PubliclyAccessible: false`).
 
 Deploy on demand (single subnet in `dev` to halve AWS Free-Plan hourly charges; multi-AZ subnets in `staging`/`prod` for high availability):
 
