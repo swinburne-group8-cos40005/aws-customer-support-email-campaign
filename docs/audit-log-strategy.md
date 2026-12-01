@@ -40,7 +40,7 @@ CREATE TABLE audit_logs (
     audit_log_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     user_id VARCHAR(100) NOT NULL,          -- Cognito Subject (sub) claim
     action VARCHAR(50) NOT NULL,            -- create | update | delete | schedule | cancel
-    entity_type VARCHAR(50) NOT NULL,       -- campaign | template | segment | customer_preference
+    entity_type VARCHAR(50) NOT NULL,       -- campaign | template | segment | customer | customer_preference
     entity_id UUID NOT NULL,                -- Target primary key
     changes JSONB NOT NULL DEFAULT '{}'::jsonb, -- Structured before/after diff
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()

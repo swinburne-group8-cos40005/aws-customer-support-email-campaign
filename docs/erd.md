@@ -94,7 +94,7 @@ erDiagram
         UUID audit_log_id PK
         VARCHAR user_id "Cognito sub"
         VARCHAR action "create|update|delete|schedule|cancel|opt_in|opt_out"
-        VARCHAR entity_type "campaign|template|segment|customer_preference"
+        VARCHAR entity_type "campaign|template|segment|customer|customer_preference"
         UUID entity_id "no FK: audits survive target deletes"
         JSONB changes "before/after diff"
         timestamptz created_at

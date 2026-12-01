@@ -73,6 +73,11 @@ each function to its exported handler name.
 | `GET /v1/segments` | `list-segments.handler` | `handleListSegmentsRequest` |
 | `POST /v1/segments` | `create-segment.handler` | `handleCreateSegmentRequest` |
 | `POST /v1/segments/{id}/preview` | `preview-segment.handler` | `handlePreviewSegmentRequest` |
+| `GET /v1/customers` | `list-customers.handler` | `handleListCustomersRequest` |
+| `POST /v1/customers` | `create-customer.handler` | `handleCreateCustomerRequest` |
+| `GET /v1/customers/{id}` | `get-customer.handler` | `handleGetCustomerRequest` |
+| `PUT /v1/customers/{id}` | `update-customer.handler` | `handleUpdateCustomerRequest` |
+| `DELETE /v1/customers/{id}` | `delete-customer.handler` | `handleDeleteCustomerRequest` |
 | `GET /v1/customers/{id}/preferences` | `get-customer-preferences.handler` | `handleGetCustomerPreferencesRequest` |
 | `PUT /v1/customers/{id}/preferences` | `update-customer-preferences.handler` | `handleUpdateCustomerPreferencesRequest` |
 | `GET /v1/audit-logs` | `list-audit-logs.handler` | `handleListAuditLogsRequest` |
