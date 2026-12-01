@@ -184,7 +184,75 @@ Full CRUD endpoints for email templates (US01):
 
 ---
 
-### 2.4 Customer Preferences & Suppression (`/customers/{id}/preferences`)
+### 2.4 Customer Management (`/customers`)
+
+The customer directory is the source of truth for recipients: segments resolve
+their members from `customer_segments`, which references `customers`. Every
+endpoint below requires the Cognito JWT (§1.1). Mutations write an `audit_logs`
+row with `entity_type = 'customer'` inside the same transaction.
+
+#### `GET /customers`
+* **Purpose:** List customers with search and offset pagination.
+* **Query Parameters:**
+  * `search` (optional): case-insensitive match on `email` or `firstName`
+  * `page` (default: 1)
+  * `limit` (default: 20, max: 100)
+* **Response `200 OK`:**
+```json
+{
+  "data": [
+    {
+      "customerId": "00000000-0000-4000-8000-000000000006",
+      "email": "hang.le@example.com",
+      "firstName": "Hang",
+      "attributes": { "city": "Hanoi", "tier": "gold" },
+      "createdAt": "2026-09-06T03:00:00Z"
+    }
+  ],
+  "pagination": { "currentPage": 1, "totalPages": 3, "totalItems": 42 }
+}
+```
+
+#### `POST /customers`
+* **Purpose:** Add one customer to the directory.
+* **Request Body:**
+```json
+{
+  "email": "hang.le@example.com",
+  "firstName": "Hang",
+  "attributes": { "city": "Hanoi", "tier": "gold" }
+}
+```
+* `email` is required, validated, and stored lowercase (trimmed) so the UNIQUE
+  constraint is effectively case-insensitive.
+* `firstName` and `attributes` are optional. `attributes` must be a JSON object
+  with at most 50 keys; keys match `^[A-Za-z][A-Za-z0-9_]*$` and values are
+  strings (max 500), finite numbers, or booleans.
+* **Response `201 Created`:** the stored customer in the same shape as one
+  `GET /customers` row.
+* **Errors:** `400 VALIDATION_ERROR` for a bad body; `409 CONFLICT` when the
+  email already exists.
+
+#### `GET /customers/{id}`
+* **Purpose:** Read one customer.
+* **Response `200 OK`:** one customer object as above.
+* **Errors:** `400` for a non-UUID id; `404 RESOURCE_NOT_FOUND` when absent.
+
+#### `PUT /customers/{id}`
+* **Purpose:** Partial update. Omitted fields keep their value.
+* **Request Body:** any subset of `email`, `firstName`, `attributes`.
+  Send `"firstName": null` to clear it; a supplied `attributes` object replaces
+  the whole JSON document.
+* **Response `200 OK`:** the updated customer.
+* **Errors:** `400` for an empty patch or bad field; `404` when absent;
+  `409 CONFLICT` when the new email belongs to another customer.
+
+#### `DELETE /customers/{id}`
+* **Purpose:** Delete a customer. `email_logs.customer_id` is
+  `ON DELETE SET NULL`, so delivery history survives with its stored
+  `recipient_email`; the audit row keeps the before-snapshot.
+* **Response `204 No Content`.**
+* **Errors:** `400` for a non-UUID id; `404` when absent.
 
 #### `GET /customers/{id}/preferences`
 * **Purpose:** Check customer opt-in/opt-out status (US05).
@@ -207,7 +275,7 @@ Full CRUD endpoints for email templates (US01):
 #### `GET /audit-logs`
 * **Purpose:** Retrieve system mutation audit trail with keyset/cursor-based pagination (FR9).
 * **Query Parameters:**
-  * `entityType` (optional): `campaign | template | segment`
+  * `entityType` (optional): `campaign | template | segment | customer | customer_preference`
   * `entityId` (optional): UUID of target entity
   * `userId` (optional): Cognito sub
   * `cursor` (optional): Keyset cursor string

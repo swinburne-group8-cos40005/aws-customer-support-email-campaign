@@ -155,7 +155,8 @@ CREATE TABLE audit_logs (
                    'opt_in', 'opt_out')              -- 'send' = immediate dispatch
     ),
     entity_type  VARCHAR(50) NOT NULL CHECK (
-        entity_type IN ('campaign', 'template', 'segment', 'customer_preference')
+        entity_type IN ('campaign', 'template', 'segment', 'customer',
+                        'customer_preference')
     ),
     entity_id    UUID NOT NULL,
     changes      JSONB NOT NULL DEFAULT '{}'::jsonb, -- before/after diff
