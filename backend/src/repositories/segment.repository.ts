@@ -19,6 +19,20 @@ export interface CreateSegmentInput {
     rules: Record<string, unknown>;
 }
 
+export interface UpdateSegmentInput {
+    name?: string;
+    description?: string;
+    rules?: Record<string, unknown>;
+}
+
+export interface SegmentMemberRow {
+    customer_id: string;
+    email: string;
+    first_name: string | null;
+    attributes: Record<string, unknown>;
+    created_at: string;
+}
+
 const _SEGMENT_COLUMNS = `segment_id, name, description, rules, created_at`;
 
 /**
@@ -82,6 +96,21 @@ export const findSegmentRowById = async (segmentId: string): Promise<SegmentRow 
     return (result.rows[0] as unknown as SegmentRow | undefined) ?? null;
 };
 
+export const findSegmentRowForUpdate = async (
+    tx: Queryable,
+    segmentId: string,
+): Promise<SegmentRow | null> => {
+    const result = await tx.query(
+        `SELECT ${_SEGMENT_COLUMNS}
+         FROM segments
+         WHERE segment_id = $1
+         FOR UPDATE`,
+        [segmentId],
+    );
+
+    return (result.rows[0] as unknown as SegmentRow | undefined) ?? null;
+};
+
 /**
  * Lists every segment, newest first (docs/api-contract.md §2.3 asks for
  * the segment list, no pagination block).
@@ -100,6 +129,130 @@ export const listSegmentRows = async (): Promise<SegmentRow[]> => {
     );
 
     return result.rows as unknown as SegmentRow[];
+};
+
+export const updateSegmentRow = async (
+    tx: Queryable,
+    segmentId: string,
+    input: UpdateSegmentInput,
+): Promise<SegmentRow | null> => {
+    const result = await tx.query(
+        `UPDATE segments
+         SET name = COALESCE($2::varchar, name),
+             description = COALESCE($3::text, description),
+             rules = COALESCE($4::jsonb, rules)
+         WHERE segment_id = $1
+         RETURNING ${_SEGMENT_COLUMNS}`,
+        [
+            segmentId,
+            input.name ?? null,
+            input.description ?? null,
+            input.rules === undefined ? null : JSON.stringify(input.rules),
+        ],
+    );
+
+    return (result.rows[0] as unknown as SegmentRow | undefined) ?? null;
+};
+
+export const deleteSegmentRow = async (tx: Queryable, segmentId: string): Promise<boolean> => {
+    const result = await tx.query(
+        `DELETE FROM segments
+         WHERE segment_id = $1`,
+        [segmentId],
+    );
+
+    return (result.rowCount ?? 0) > 0;
+};
+
+export const countCampaignsUsingSegment = async (
+    tx: Queryable,
+    segmentId: string,
+): Promise<number> => {
+    const result = await tx.query(
+        `SELECT COUNT(*) AS count
+         FROM campaigns
+         WHERE segment_id = $1`,
+        [segmentId],
+    );
+
+    const row = result.rows[0];
+    return row ? Number(row.count) : 0;
+};
+
+export const listSegmentMemberRows = async (
+    segmentId: string,
+    search: string,
+    page: number,
+    limit: number,
+): Promise<{ rows: SegmentMemberRow[]; totalItems: number }> => {
+    const pattern = `%${search}%`;
+    const [members, count] = await Promise.all([
+        runReadQuery(
+            `SELECT c.customer_id, c.email, c.first_name, c.attributes, c.created_at
+             FROM customer_segments cs
+             JOIN customers c ON c.customer_id = cs.customer_id
+             WHERE cs.segment_id = $1
+               AND ($2 = '' OR c.email ILIKE $3 OR c.first_name ILIKE $3)
+             ORDER BY c.created_at DESC, c.customer_id DESC
+             LIMIT $4 OFFSET $5`,
+            [segmentId, search, pattern, limit, (page - 1) * limit],
+        ),
+        runReadQuery(
+            `SELECT COUNT(*) AS count
+             FROM customer_segments cs
+             JOIN customers c ON c.customer_id = cs.customer_id
+             WHERE cs.segment_id = $1
+               AND ($2 = '' OR c.email ILIKE $3 OR c.first_name ILIKE $3)`,
+            [segmentId, search, pattern],
+        ),
+    ]);
+
+    return {
+        rows: members.rows as unknown as SegmentMemberRow[],
+        totalItems: Number(count.rows[0]?.count ?? 0),
+    };
+};
+
+export const findCustomerIds = async (tx: Queryable, customerIds: string[]): Promise<string[]> => {
+    const result = await tx.query(
+        `SELECT customer_id
+         FROM customers
+         WHERE customer_id = ANY($1::uuid[])`,
+        [customerIds],
+    );
+
+    return result.rows.map((row) => String(row.customer_id));
+};
+
+export const addCustomersToSegment = async (
+    tx: Queryable,
+    segmentId: string,
+    customerIds: string[],
+): Promise<string[]> => {
+    const result = await tx.query(
+        `INSERT INTO customer_segments (segment_id, customer_id)
+         SELECT $1, customer_id
+         FROM unnest($2::uuid[]) AS ids(customer_id)
+         ON CONFLICT (customer_id, segment_id) DO NOTHING
+         RETURNING customer_id`,
+        [segmentId, customerIds],
+    );
+
+    return result.rows.map((row) => String(row.customer_id));
+};
+
+export const removeCustomerFromSegment = async (
+    tx: Queryable,
+    segmentId: string,
+    customerId: string,
+): Promise<boolean> => {
+    const result = await tx.query(
+        `DELETE FROM customer_segments
+         WHERE segment_id = $1 AND customer_id = $2`,
+        [segmentId, customerId],
+    );
+
+    return (result.rowCount ?? 0) > 0;
 };
 
 /**

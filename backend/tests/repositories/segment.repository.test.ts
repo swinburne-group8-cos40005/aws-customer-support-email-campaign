@@ -3,12 +3,20 @@ import { runReadQuery } from '#db/connection';
 
 import type { SegmentRow } from '#repositories/segment.repository';
 import {
+    addCustomersToSegment,
+    countCampaignsUsingSegment,
     countSegmentRecipients,
     countSegmentSuppressedRecipients,
+    deleteSegmentRow,
+    findCustomerIds,
     findSegmentRowById,
+    findSegmentRowForUpdate,
     insertSegmentRow,
+    listSegmentMemberRows,
     listSegmentRows,
     mapSegmentRowToResponse,
+    removeCustomerFromSegment,
+    updateSegmentRow,
 } from '#repositories/segment.repository';
 
 
@@ -83,6 +91,21 @@ describe('findSegmentRowById', () => {
     });
 });
 
+describe('findSegmentRowForUpdate', () => {
+    test('locks and returns the segment row', async () => {
+        tx.query.mockResolvedValue({ rows: [segmentRow()], rowCount: 1 });
+
+        await expect(findSegmentRowForUpdate(asTx(), SEGMENT_ID)).resolves.toEqual(segmentRow());
+        expect(tx.query.mock.calls[0]?.[0]).toContain('FOR UPDATE');
+    });
+
+    test('returns null when the segment does not exist', async () => {
+        tx.query.mockResolvedValue({ rows: [], rowCount: 0 });
+
+        await expect(findSegmentRowForUpdate(asTx(), SEGMENT_ID)).resolves.toBeNull();
+    });
+});
+
 describe('listSegmentRows', () => {
     test('reads every segment newest first', async () => {
         runReadQueryMock.mockResolvedValue({ rows: [segmentRow()], rowCount: 1 });
@@ -92,6 +115,112 @@ describe('listSegmentRows', () => {
         const [text] = runReadQueryMock.mock.calls[0] as [string];
         expect(text).toContain('ORDER BY created_at DESC');
         expect(rows).toHaveLength(1);
+    });
+});
+
+describe('updateSegmentRow', () => {
+    test('updates supplied fields and serialises rules as JSONB', async () => {
+        tx.query.mockResolvedValue({ rows: [segmentRow()], rowCount: 1 });
+        const rules = { field: 'tier', op: 'eq', value: 'gold' };
+
+        await updateSegmentRow(asTx(), SEGMENT_ID, {
+            name: 'Updated',
+            description: 'Updated description',
+            rules,
+        });
+
+        expect(tx.query.mock.calls[0]?.[0]).toContain('UPDATE segments');
+        expect(tx.query.mock.calls[0]?.[1]).toEqual([
+            SEGMENT_ID,
+            'Updated',
+            'Updated description',
+            JSON.stringify(rules),
+        ]);
+    });
+
+    test('keeps omitted fields unchanged and returns null for no match', async () => {
+        tx.query.mockResolvedValue({ rows: [], rowCount: 0 });
+
+        await expect(updateSegmentRow(asTx(), SEGMENT_ID, {})).resolves.toBeNull();
+        expect(tx.query.mock.calls[0]?.[1]).toEqual([SEGMENT_ID, null, null, null]);
+    });
+});
+
+describe('deleteSegmentRow', () => {
+    test('returns true when a row is deleted', async () => {
+        tx.query.mockResolvedValue({ rows: [], rowCount: 1 });
+        await expect(deleteSegmentRow(asTx(), SEGMENT_ID)).resolves.toBe(true);
+    });
+
+    test('returns false when the segment does not exist', async () => {
+        tx.query.mockResolvedValue({ rows: [], rowCount: 0 });
+        await expect(deleteSegmentRow(asTx(), SEGMENT_ID)).resolves.toBe(false);
+    });
+});
+
+describe('countCampaignsUsingSegment', () => {
+    test('returns the number of referencing campaigns', async () => {
+        tx.query.mockResolvedValue({ rows: [{ count: '2' }], rowCount: 1 });
+        await expect(countCampaignsUsingSegment(asTx(), SEGMENT_ID)).resolves.toBe(2);
+    });
+
+    test('returns zero when no count row is returned', async () => {
+        tx.query.mockResolvedValue({ rows: [], rowCount: 0 });
+        await expect(countCampaignsUsingSegment(asTx(), SEGMENT_ID)).resolves.toBe(0);
+    });
+});
+
+describe('listSegmentMemberRows', () => {
+    test('queries a page and matching count with the same search term', async () => {
+        runReadQueryMock
+            .mockResolvedValueOnce({ rows: [{ customer_id: 'customer-1' }], rowCount: 1 })
+            .mockResolvedValueOnce({ rows: [{ count: '21' }], rowCount: 1 });
+
+        await expect(listSegmentMemberRows(SEGMENT_ID, 'member', 2, 10)).resolves.toEqual({
+            rows: [{ customer_id: 'customer-1' }],
+            totalItems: 21,
+        });
+        expect(runReadQueryMock).toHaveBeenCalledTimes(2);
+        expect(runReadQueryMock.mock.calls[0]?.[1]).toEqual([SEGMENT_ID, 'member', '%member%', 10, 10]);
+        expect(runReadQueryMock.mock.calls[1]?.[1]).toEqual([SEGMENT_ID, 'member', '%member%']);
+    });
+
+    test('returns zero total when the count query has no row', async () => {
+        runReadQueryMock
+            .mockResolvedValueOnce({ rows: [], rowCount: 0 })
+            .mockResolvedValueOnce({ rows: [], rowCount: 0 });
+
+        await expect(listSegmentMemberRows(SEGMENT_ID, '', 1, 10)).resolves.toEqual({
+            rows: [],
+            totalItems: 0,
+        });
+    });
+});
+
+describe('findCustomerIds', () => {
+    test('returns matching ids as strings', async () => {
+        tx.query.mockResolvedValue({ rows: [{ customer_id: SEGMENT_ID }], rowCount: 1 });
+        await expect(findCustomerIds(asTx(), [SEGMENT_ID])).resolves.toEqual([SEGMENT_ID]);
+    });
+});
+
+describe('addCustomersToSegment', () => {
+    test('returns only newly inserted customer ids', async () => {
+        tx.query.mockResolvedValue({ rows: [{ customer_id: SEGMENT_ID }], rowCount: 1 });
+        await expect(addCustomersToSegment(asTx(), SEGMENT_ID, [SEGMENT_ID])).resolves.toEqual([SEGMENT_ID]);
+        expect(tx.query.mock.calls[0]?.[0]).toContain('ON CONFLICT (customer_id, segment_id) DO NOTHING');
+    });
+});
+
+describe('removeCustomerFromSegment', () => {
+    test('returns true when a membership is removed', async () => {
+        tx.query.mockResolvedValue({ rows: [], rowCount: 1 });
+        await expect(removeCustomerFromSegment(asTx(), SEGMENT_ID, SEGMENT_ID)).resolves.toBe(true);
+    });
+
+    test('returns false when no membership exists', async () => {
+        tx.query.mockResolvedValue({ rows: [], rowCount: 0 });
+        await expect(removeCustomerFromSegment(asTx(), SEGMENT_ID, SEGMENT_ID)).resolves.toBe(false);
     });
 });
 

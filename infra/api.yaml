@@ -58,6 +58,8 @@ Conditions:
 # consumer deploy order (auth before api) is documented in
 # infra/README.md.
 Metadata:
+  AWSToolsMetrics:
+    AWSAgentToolkit: aws-cloudformation@3
   cfn-lint:
     config:
       ignore_checks:
@@ -1331,6 +1333,287 @@ Resources:
       Principal: apigateway.amazonaws.com
       SourceArn: !Sub
         - "arn:aws:execute-api:${Region}:${AccountId}:${ApiId}/*/POST/v1/segments/*"
+        - Region: !Ref AWS::Region
+          AccountId: !Ref AWS::AccountId
+          ApiId: !Ref HttpApi
+
+  # Segment APIs reuse the JWT/RDS Proxy boundary; mutations audit in the same DB transaction.
+  UpdateSegmentFunction:
+    Type: AWS::Lambda::Function
+    Properties:
+      FunctionName: !Sub csep-update-segment-${EnvironmentName}
+      Runtime: nodejs24.x
+      Handler: update-segment.handler
+      MemorySize: 256
+      Timeout: 15
+      Architectures: [arm64]
+      Role: !GetAtt ApiLambdaRole.Arn
+      Code:
+        S3Bucket:
+          Fn::ImportValue: csep-artifact-CodeBucketName
+        S3Key: !Ref ArtifactKey
+      Environment:
+        Variables:
+          DB_HOST: { Fn::ImportValue: csep-data-DBProxyEndpoint }
+          DB_PORT: !Ref DbPort
+          DB_NAME: { Fn::ImportValue: csep-data-DbName }
+          DB_USER: { Fn::ImportValue: csep-data-DbUsername }
+      VpcConfig:
+        SecurityGroupIds: [!GetAtt LambdaSecurityGroup.GroupId]
+        SubnetIds: !Ref SubnetIds
+
+  UpdateSegmentIntegration:
+    Type: AWS::ApiGatewayV2::Integration
+    Properties:
+      ApiId: !Ref HttpApi
+      IntegrationType: AWS_PROXY
+      IntegrationUri: !Sub
+        - "arn:aws:apigateway:${Region}:lambda:path/2015-03-31/functions/${FunctionArn}/invocations"
+        - Region: !Ref AWS::Region
+          FunctionArn: !GetAtt UpdateSegmentFunction.Arn
+      PayloadFormatVersion: "2.0"
+
+  UpdateSegmentRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref HttpApi
+      RouteKey: "PUT /v1/segments/{id}"
+      AuthorizationType: JWT
+      AuthorizerId: !Ref JwtAuthorizer
+      Target: !Sub "integrations/${UpdateSegmentIntegration}"
+
+  UpdateSegmentInvokePermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !Ref UpdateSegmentFunction
+      Action: lambda:InvokeFunction
+      Principal: apigateway.amazonaws.com
+      SourceArn: !Sub
+        - "arn:aws:execute-api:${Region}:${AccountId}:${ApiId}/*/PUT/v1/segments/*"
+        - Region: !Ref AWS::Region
+          AccountId: !Ref AWS::AccountId
+          ApiId: !Ref HttpApi
+
+  DeleteSegmentFunction:
+    Type: AWS::Lambda::Function
+    Properties:
+      FunctionName: !Sub csep-delete-segment-${EnvironmentName}
+      Runtime: nodejs24.x
+      Handler: delete-segment.handler
+      MemorySize: 256
+      Timeout: 15
+      Architectures: [arm64]
+      Role: !GetAtt ApiLambdaRole.Arn
+      Code:
+        S3Bucket:
+          Fn::ImportValue: csep-artifact-CodeBucketName
+        S3Key: !Ref ArtifactKey
+      Environment:
+        Variables:
+          DB_HOST: { Fn::ImportValue: csep-data-DBProxyEndpoint }
+          DB_PORT: !Ref DbPort
+          DB_NAME: { Fn::ImportValue: csep-data-DbName }
+          DB_USER: { Fn::ImportValue: csep-data-DbUsername }
+      VpcConfig:
+        SecurityGroupIds: [!GetAtt LambdaSecurityGroup.GroupId]
+        SubnetIds: !Ref SubnetIds
+
+  DeleteSegmentIntegration:
+    Type: AWS::ApiGatewayV2::Integration
+    Properties:
+      ApiId: !Ref HttpApi
+      IntegrationType: AWS_PROXY
+      IntegrationUri: !Sub
+        - "arn:aws:apigateway:${Region}:lambda:path/2015-03-31/functions/${FunctionArn}/invocations"
+        - Region: !Ref AWS::Region
+          FunctionArn: !GetAtt DeleteSegmentFunction.Arn
+      PayloadFormatVersion: "2.0"
+
+  DeleteSegmentRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref HttpApi
+      RouteKey: "DELETE /v1/segments/{id}"
+      AuthorizationType: JWT
+      AuthorizerId: !Ref JwtAuthorizer
+      Target: !Sub "integrations/${DeleteSegmentIntegration}"
+
+  DeleteSegmentInvokePermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !Ref DeleteSegmentFunction
+      Action: lambda:InvokeFunction
+      Principal: apigateway.amazonaws.com
+      SourceArn: !Sub
+        - "arn:aws:execute-api:${Region}:${AccountId}:${ApiId}/*/DELETE/v1/segments/*"
+        - Region: !Ref AWS::Region
+          AccountId: !Ref AWS::AccountId
+          ApiId: !Ref HttpApi
+
+  ListSegmentCustomersFunction:
+    Type: AWS::Lambda::Function
+    Properties:
+      FunctionName: !Sub csep-list-segment-customers-${EnvironmentName}
+      Runtime: nodejs24.x
+      Handler: list-segment-customers.handler
+      MemorySize: 256
+      Timeout: 15
+      Architectures: [arm64]
+      Role: !GetAtt ApiLambdaRole.Arn
+      Code:
+        S3Bucket:
+          Fn::ImportValue: csep-artifact-CodeBucketName
+        S3Key: !Ref ArtifactKey
+      Environment:
+        Variables:
+          DB_HOST: { Fn::ImportValue: csep-data-DBProxyEndpoint }
+          DB_PORT: !Ref DbPort
+          DB_NAME: { Fn::ImportValue: csep-data-DbName }
+          DB_USER: { Fn::ImportValue: csep-data-DbUsername }
+      VpcConfig:
+        SecurityGroupIds: [!GetAtt LambdaSecurityGroup.GroupId]
+        SubnetIds: !Ref SubnetIds
+
+  ListSegmentCustomersIntegration:
+    Type: AWS::ApiGatewayV2::Integration
+    Properties:
+      ApiId: !Ref HttpApi
+      IntegrationType: AWS_PROXY
+      IntegrationUri: !Sub
+        - "arn:aws:apigateway:${Region}:lambda:path/2015-03-31/functions/${FunctionArn}/invocations"
+        - Region: !Ref AWS::Region
+          FunctionArn: !GetAtt ListSegmentCustomersFunction.Arn
+      PayloadFormatVersion: "2.0"
+
+  ListSegmentCustomersRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref HttpApi
+      RouteKey: "GET /v1/segments/{id}/customers"
+      AuthorizationType: JWT
+      AuthorizerId: !Ref JwtAuthorizer
+      Target: !Sub "integrations/${ListSegmentCustomersIntegration}"
+
+  ListSegmentCustomersInvokePermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !Ref ListSegmentCustomersFunction
+      Action: lambda:InvokeFunction
+      Principal: apigateway.amazonaws.com
+      SourceArn: !Sub
+        - "arn:aws:execute-api:${Region}:${AccountId}:${ApiId}/*/GET/v1/segments/*/customers"
+        - Region: !Ref AWS::Region
+          AccountId: !Ref AWS::AccountId
+          ApiId: !Ref HttpApi
+
+  AddSegmentCustomersFunction:
+    Type: AWS::Lambda::Function
+    Properties:
+      FunctionName: !Sub csep-add-segment-customers-${EnvironmentName}
+      Runtime: nodejs24.x
+      Handler: add-segment-customers.handler
+      MemorySize: 256
+      Timeout: 15
+      Architectures: [arm64]
+      Role: !GetAtt ApiLambdaRole.Arn
+      Code:
+        S3Bucket:
+          Fn::ImportValue: csep-artifact-CodeBucketName
+        S3Key: !Ref ArtifactKey
+      Environment:
+        Variables:
+          DB_HOST: { Fn::ImportValue: csep-data-DBProxyEndpoint }
+          DB_PORT: !Ref DbPort
+          DB_NAME: { Fn::ImportValue: csep-data-DbName }
+          DB_USER: { Fn::ImportValue: csep-data-DbUsername }
+      VpcConfig:
+        SecurityGroupIds: [!GetAtt LambdaSecurityGroup.GroupId]
+        SubnetIds: !Ref SubnetIds
+
+  AddSegmentCustomersIntegration:
+    Type: AWS::ApiGatewayV2::Integration
+    Properties:
+      ApiId: !Ref HttpApi
+      IntegrationType: AWS_PROXY
+      IntegrationUri: !Sub
+        - "arn:aws:apigateway:${Region}:lambda:path/2015-03-31/functions/${FunctionArn}/invocations"
+        - Region: !Ref AWS::Region
+          FunctionArn: !GetAtt AddSegmentCustomersFunction.Arn
+      PayloadFormatVersion: "2.0"
+
+  AddSegmentCustomersRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref HttpApi
+      RouteKey: "POST /v1/segments/{id}/customers"
+      AuthorizationType: JWT
+      AuthorizerId: !Ref JwtAuthorizer
+      Target: !Sub "integrations/${AddSegmentCustomersIntegration}"
+
+  AddSegmentCustomersInvokePermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !Ref AddSegmentCustomersFunction
+      Action: lambda:InvokeFunction
+      Principal: apigateway.amazonaws.com
+      SourceArn: !Sub
+        - "arn:aws:execute-api:${Region}:${AccountId}:${ApiId}/*/POST/v1/segments/*/customers"
+        - Region: !Ref AWS::Region
+          AccountId: !Ref AWS::AccountId
+          ApiId: !Ref HttpApi
+
+  RemoveSegmentCustomerFunction:
+    Type: AWS::Lambda::Function
+    Properties:
+      FunctionName: !Sub csep-remove-segment-customer-${EnvironmentName}
+      Runtime: nodejs24.x
+      Handler: remove-segment-customer.handler
+      MemorySize: 256
+      Timeout: 15
+      Architectures: [arm64]
+      Role: !GetAtt ApiLambdaRole.Arn
+      Code:
+        S3Bucket:
+          Fn::ImportValue: csep-artifact-CodeBucketName
+        S3Key: !Ref ArtifactKey
+      Environment:
+        Variables:
+          DB_HOST: { Fn::ImportValue: csep-data-DBProxyEndpoint }
+          DB_PORT: !Ref DbPort
+          DB_NAME: { Fn::ImportValue: csep-data-DbName }
+          DB_USER: { Fn::ImportValue: csep-data-DbUsername }
+      VpcConfig:
+        SecurityGroupIds: [!GetAtt LambdaSecurityGroup.GroupId]
+        SubnetIds: !Ref SubnetIds
+
+  RemoveSegmentCustomerIntegration:
+    Type: AWS::ApiGatewayV2::Integration
+    Properties:
+      ApiId: !Ref HttpApi
+      IntegrationType: AWS_PROXY
+      IntegrationUri: !Sub
+        - "arn:aws:apigateway:${Region}:lambda:path/2015-03-31/functions/${FunctionArn}/invocations"
+        - Region: !Ref AWS::Region
+          FunctionArn: !GetAtt RemoveSegmentCustomerFunction.Arn
+      PayloadFormatVersion: "2.0"
+
+  RemoveSegmentCustomerRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref HttpApi
+      RouteKey: "DELETE /v1/segments/{id}/customers/{customerId}"
+      AuthorizationType: JWT
+      AuthorizerId: !Ref JwtAuthorizer
+      Target: !Sub "integrations/${RemoveSegmentCustomerIntegration}"
+
+  RemoveSegmentCustomerInvokePermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !Ref RemoveSegmentCustomerFunction
+      Action: lambda:InvokeFunction
+      Principal: apigateway.amazonaws.com
+      SourceArn: !Sub
+        - "arn:aws:execute-api:${Region}:${AccountId}:${ApiId}/*/DELETE/v1/segments/*/customers/*"
         - Region: !Ref AWS::Region
           AccountId: !Ref AWS::AccountId
           ApiId: !Ref HttpApi

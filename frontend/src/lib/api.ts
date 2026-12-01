@@ -238,6 +238,12 @@ export type CreateSegmentBody = {
   rules: Record<string, unknown>
 }
 
+export type UpdateSegmentBody = Partial<CreateSegmentBody>
+
+export type AddSegmentCustomersResponse = {
+  addedCount: number
+}
+
 export type SegmentPreview = {
   segmentId: string
   segmentName: string
@@ -442,13 +448,53 @@ export const campaignApi = {
     })
   },
 
-  // Segments (3 endpoints)
+  // Segments
   async segments(signal?: AbortSignal): Promise<ApiSegment[]> {
     return (await apiRequest<{ data: ApiSegment[] }>("/segments", { signal })).data
   },
 
   createSegment(body: CreateSegmentBody): Promise<ApiSegment> {
     return apiRequest("/segments", { method: "POST", body })
+  },
+
+  updateSegment(id: string, body: UpdateSegmentBody): Promise<ApiSegment> {
+    return apiRequest(`/segments/${encodeURIComponent(id)}`, { method: "PUT", body })
+  },
+
+  deleteSegment(id: string): Promise<void> {
+    return apiRequest(`/segments/${encodeURIComponent(id)}`, { method: "DELETE" })
+  },
+
+  segmentCustomers(
+    id: string,
+    query: ListCustomersQuery = {},
+    signal?: AbortSignal,
+  ): Promise<CustomerListResponse> {
+    return apiRequest(`/segments/${encodeURIComponent(id)}/customers`, {
+      query: {
+        search: query.search,
+        page: query.page,
+        limit: query.limit,
+      },
+      signal,
+    })
+  },
+
+  addSegmentCustomers(
+    id: string,
+    customerIds: string[],
+  ): Promise<AddSegmentCustomersResponse> {
+    return apiRequest(`/segments/${encodeURIComponent(id)}/customers`, {
+      method: "POST",
+      body: { customerIds },
+    })
+  },
+
+  removeSegmentCustomer(id: string, customerId: string): Promise<void> {
+    return apiRequest(
+      `/segments/${encodeURIComponent(id)}/customers/${encodeURIComponent(customerId)}`,
+      { method: "DELETE" },
+    )
   },
 
   previewSegment(segmentId: string, signal?: AbortSignal): Promise<SegmentPreview> {

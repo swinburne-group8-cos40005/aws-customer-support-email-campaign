@@ -25,4 +25,23 @@ export const createSegmentSchema = z.object({
         .default({}),
 });
 
+export const updateSegmentSchema = z.object({
+    name: z.string().trim().min(1).max(150).optional(),
+    description: z.string().max(2000).optional(),
+    rules: z.record(z.unknown()).optional(),
+}).refine((body) => Object.keys(body).length > 0, 'At least one field is required.');
+
+export const addSegmentCustomersSchema = z.object({
+    customerIds: z.array(z.string().uuid()).min(1).max(100).refine(
+        (ids) => new Set(ids).size === ids.length,
+        'customerIds must not contain duplicates.',
+    ),
+});
+
+export const listSegmentMembersQuerySchema = z.object({
+    search: z.string().trim().max(200).default(''),
+    page: z.coerce.number().int().min(1).default(1),
+    limit: z.coerce.number().int().min(1).max(100).default(20),
+});
+
 export type CreateSegmentBody = z.infer<typeof createSegmentSchema>;

@@ -168,6 +168,23 @@ Full CRUD endpoints for email templates (US01):
 #### `GET /segments` & `POST /segments`
 * CRUD for audience filter rules (e.g., city, loyalty tier, tags).
 
+#### `PUT /segments/{id}` & `DELETE /segments/{id}`
+* **Purpose:** Update a segment's name, description, or rules, or delete an unused segment.
+* **Behavior:** Both mutations emit an audit record. Delete returns `409 CONFLICT` if any campaign references the segment.
+
+#### `GET /segments/{id}/customers`
+* **Purpose:** List current segment members with optional `search`, `page`, and `limit` parameters.
+* **Response `200 OK`:** Customer rows and the same pagination envelope as `GET /customers`.
+
+#### `POST /segments/{id}/customers`
+* **Purpose:** Add existing customers to a segment without requiring attribute rules.
+* **Request Body:** `{ "customerIds": ["00000000-0000-4000-8000-000000000006"] }` (1-100 unique UUIDs).
+* **Response `200 OK`:** `{ "addedCount": 1 }`. Existing memberships are ignored; membership changes are audited.
+
+#### `DELETE /segments/{id}/customers/{customerId}`
+* **Purpose:** Remove one customer from a segment without deleting the customer.
+* **Response `204 No Content`:** Membership changes are audited.
+
 #### `POST /segments/{id}/preview` *(Requested by Trong Hieu for UX)*
 * **Purpose:** Calculate and preview the estimated audience size before scheduling (US01, US02).
 * **Response `200 OK`:**

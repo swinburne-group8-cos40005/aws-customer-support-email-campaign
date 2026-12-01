@@ -1,4 +1,4 @@
-import type { CreateSegmentInput, SegmentRow } from '#repositories/segment.repository';
+import type { CreateSegmentInput, SegmentRow, UpdateSegmentInput } from '#repositories/segment.repository';
 
 import { runInTransaction } from '#db/connection';
 
@@ -7,19 +7,32 @@ import { insertAuditRecord } from '#repositories/audit-log.repository';
 import {
     countSegmentRecipients,
     countSegmentSuppressedRecipients,
+    addCustomersToSegment as addCustomersToSegmentRows,
+    countCampaignsUsingSegment,
+    deleteSegmentRow,
+    findCustomerIds,
     findSegmentRowById,
+    findSegmentRowForUpdate,
     insertSegmentRow,
+    listSegmentMemberRows,
     listSegmentRows,
     mapSegmentRowToResponse,
+    removeCustomerFromSegment,
+    updateSegmentRow,
 } from '#repositories/segment.repository';
 
-import { NotFoundError } from '#utils/errors';
+import { ConflictError, NotFoundError } from '#utils/errors';
 
 
 
 
 /** POST /segments command: the validated rules plus the caller's identity. */
 export interface CreateSegmentCommand extends CreateSegmentInput {
+    userId: string;
+}
+
+export interface UpdateSegmentCommand extends UpdateSegmentInput {
+    segmentId: string;
     userId: string;
 }
 
@@ -93,6 +106,143 @@ export const createSegment = async (command: CreateSegmentCommand): Promise<Segm
         });
 
         return row;
+    });
+};
+
+const _toSegmentAuditSnapshot = (row: SegmentRow) => ({
+    name: row.name,
+    description: row.description,
+    rules: row.rules,
+});
+
+export const updateSegment = async (command: UpdateSegmentCommand): Promise<SegmentRow> => {
+    return runInTransaction(async (tx) => {
+        const existing = await findSegmentRowForUpdate(tx, command.segmentId);
+        if (!existing) throw new NotFoundError('segment', command.segmentId);
+
+        const updated = await updateSegmentRow(tx, command.segmentId, {
+            name: command.name,
+            description: command.description,
+            rules: command.rules,
+        });
+        if (!updated) throw new Error('segment UPDATE after row lock produced no row');
+
+        await insertAuditRecord(tx, {
+            userId: command.userId,
+            action: 'update',
+            entityType: 'segment',
+            entityId: command.segmentId,
+            changes: {
+                before: _toSegmentAuditSnapshot(existing),
+                after: _toSegmentAuditSnapshot(updated),
+            },
+        });
+
+        return updated;
+    });
+};
+
+export const deleteSegment = async (segmentId: string, userId: string): Promise<void> => {
+    await runInTransaction(async (tx) => {
+        const existing = await findSegmentRowForUpdate(tx, segmentId);
+        if (!existing) throw new NotFoundError('segment', segmentId);
+
+        const usageCount = await countCampaignsUsingSegment(tx, segmentId);
+        if (usageCount > 0) {
+            throw new ConflictError(
+                `Segment ${segmentId} is used by ${usageCount} campaign(s) and cannot be deleted.`,
+                { field: 'segmentId', reason: 'segment is still referenced by campaigns' },
+            );
+        }
+
+        const deleted = await deleteSegmentRow(tx, segmentId);
+        if (!deleted) throw new Error('segment DELETE after row lock deleted no row');
+
+        await insertAuditRecord(tx, {
+            userId,
+            action: 'delete',
+            entityType: 'segment',
+            entityId: segmentId,
+            changes: { before: _toSegmentAuditSnapshot(existing), after: null },
+        });
+    });
+};
+
+export const listSegmentMembers = async (
+    segmentId: string,
+    query: { search: string; page: number; limit: number },
+) => {
+    const segment = await findSegmentRowById(segmentId);
+    if (!segment) throw new NotFoundError('segment', segmentId);
+
+    const result = await listSegmentMemberRows(segmentId, query.search, query.page, query.limit);
+    return {
+        data: result.rows.map((row) => ({
+            customerId: row.customer_id,
+            email: row.email,
+            firstName: row.first_name,
+            attributes: row.attributes,
+            createdAt: row.created_at,
+        })),
+        pagination: {
+            currentPage: query.page,
+            totalPages: Math.ceil(result.totalItems / query.limit),
+            totalItems: result.totalItems,
+        },
+    };
+};
+
+export const addSegmentCustomers = async (
+    segmentId: string,
+    customerIds: string[],
+    userId: string,
+): Promise<{ addedCount: number }> => {
+    return runInTransaction(async (tx) => {
+        const segment = await findSegmentRowForUpdate(tx, segmentId);
+        if (!segment) throw new NotFoundError('segment', segmentId);
+
+        const foundCustomerIds = await findCustomerIds(tx, customerIds);
+        if (foundCustomerIds.length !== customerIds.length) {
+            const found = new Set(foundCustomerIds);
+            const missingId = customerIds.find((id) => !found.has(id))!;
+            throw new NotFoundError('customer', missingId);
+        }
+
+        const addedCustomerIds = await addCustomersToSegmentRows(tx, segmentId, customerIds);
+        if (addedCustomerIds.length > 0) {
+            await insertAuditRecord(tx, {
+                userId,
+                action: 'update',
+                entityType: 'segment',
+                entityId: segmentId,
+                changes: { addedCustomerIds },
+            });
+        }
+
+        return { addedCount: addedCustomerIds.length };
+    });
+};
+
+export const removeSegmentCustomer = async (
+    segmentId: string,
+    customerId: string,
+    userId: string,
+): Promise<boolean> => {
+    return runInTransaction(async (tx) => {
+        const segment = await findSegmentRowForUpdate(tx, segmentId);
+        if (!segment) throw new NotFoundError('segment', segmentId);
+
+        const removed = await removeCustomerFromSegment(tx, segmentId, customerId);
+        if (removed) {
+            await insertAuditRecord(tx, {
+                userId,
+                action: 'update',
+                entityType: 'segment',
+                entityId: segmentId,
+                changes: { removedCustomerId: customerId },
+            });
+        }
+        return removed;
     });
 };
 

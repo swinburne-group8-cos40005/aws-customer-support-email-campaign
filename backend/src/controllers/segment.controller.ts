@@ -2,17 +2,27 @@ import type { APIGatewayProxyResult } from 'aws-lambda';
 
 import type { ApiEvent, AuthenticatedState } from '#http/auth';
 
-import { createSegmentSchema } from '#schemas/segment.schema';
+import {
+    addSegmentCustomersSchema,
+    createSegmentSchema,
+    listSegmentMembersQuerySchema,
+    updateSegmentSchema,
+} from '#schemas/segment.schema';
 
 import {
     createSegment,
+    addSegmentCustomers,
+    deleteSegment,
+    listSegmentMembers,
     listSegments,
     mapSegmentRowToResponse,
     previewSegment,
+    removeSegmentCustomer,
+    updateSegment,
 } from '#services/segment.service';
 
-import { buildSuccessResponse } from '#utils/http';
-import { parseJsonBody, parseUuidPathParameter } from '#utils/validation';
+import { buildNoContentResponse, buildSuccessResponse } from '#utils/http';
+import { parseJsonBody, parseQueryParameters, parseUuidPathParameter } from '#utils/validation';
 
 
 
@@ -64,6 +74,56 @@ export const handleCreateSegmentRequest = async (
     });
 
     return buildSuccessResponse(201, mapSegmentRowToResponse(row));
+};
+
+export const handleUpdateSegmentRequest = async (
+    event: ApiEvent,
+    state: AuthenticatedState,
+): Promise<APIGatewayProxyResult> => {
+    const segmentId = parseUuidPathParameter(event.pathParameters?.id, 'id');
+    const body = parseJsonBody(event.body, updateSegmentSchema);
+    const row = await updateSegment({ segmentId, ...body, userId: state.userId });
+    return buildSuccessResponse(200, mapSegmentRowToResponse(row));
+};
+
+export const handleDeleteSegmentRequest = async (
+    event: ApiEvent,
+    state: AuthenticatedState,
+): Promise<APIGatewayProxyResult> => {
+    const segmentId = parseUuidPathParameter(event.pathParameters?.id, 'id');
+    await deleteSegment(segmentId, state.userId);
+    return buildNoContentResponse();
+};
+
+export const handleListSegmentMembersRequest = async (
+    event: ApiEvent,
+    _state: AuthenticatedState,
+): Promise<APIGatewayProxyResult> => {
+    const segmentId = parseUuidPathParameter(event.pathParameters?.id, 'id');
+    const query = parseQueryParameters(event.queryStringParameters, listSegmentMembersQuerySchema);
+    return buildSuccessResponse(200, await listSegmentMembers(segmentId, query));
+};
+
+export const handleAddSegmentCustomersRequest = async (
+    event: ApiEvent,
+    state: AuthenticatedState,
+): Promise<APIGatewayProxyResult> => {
+    const segmentId = parseUuidPathParameter(event.pathParameters?.id, 'id');
+    const body = parseJsonBody(event.body, addSegmentCustomersSchema);
+    return buildSuccessResponse(
+        200,
+        await addSegmentCustomers(segmentId, body.customerIds, state.userId),
+    );
+};
+
+export const handleRemoveSegmentCustomerRequest = async (
+    event: ApiEvent,
+    state: AuthenticatedState,
+): Promise<APIGatewayProxyResult> => {
+    const segmentId = parseUuidPathParameter(event.pathParameters?.id, 'id');
+    const customerId = parseUuidPathParameter(event.pathParameters?.customerId, 'customerId');
+    await removeSegmentCustomer(segmentId, customerId, state.userId);
+    return buildNoContentResponse();
 };
 
 /**
