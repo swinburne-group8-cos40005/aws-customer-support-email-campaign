@@ -5,6 +5,7 @@ export type AppView =
   | "campaign"
   | "templates"
   | "audience"
+  | "customers"
   | "audit-logs"
   | "settings"
   | "help"

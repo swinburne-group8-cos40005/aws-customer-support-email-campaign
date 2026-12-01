@@ -5,6 +5,12 @@ import {
   normalizeApiPath,
   sleepWithAbort,
 } from "@/utils/httpRetry"
+import {
+  type CustomerAttributes,
+  type CustomerAttributeValue,
+} from "@/utils/customerAttributes"
+
+export type { CustomerAttributes, CustomerAttributeValue }
 
 export class ApiError extends Error {
   constructor(
@@ -320,6 +326,41 @@ export type CampaignLogsResponse = {
   logs: EmailLogEntry[]
 }
 
+export type ApiCustomer = {
+  customerId: string
+  email: string
+  firstName: string | null
+  attributes: CustomerAttributes
+  createdAt: string
+}
+
+export type CustomerListResponse = {
+  data: ApiCustomer[]
+  pagination: {
+    currentPage: number
+    totalPages: number
+    totalItems: number
+  }
+}
+
+export type ListCustomersQuery = {
+  search?: string
+  page?: number
+  limit?: number
+}
+
+export type CreateCustomerBody = {
+  email: string
+  firstName?: string | null
+  attributes?: CustomerAttributes
+}
+
+export type UpdateCustomerBody = {
+  email?: string
+  firstName?: string | null
+  attributes?: CustomerAttributes
+}
+
 export type ApiOptOutReason = "customer_requested" | "manual_opt_out"
 
 export type SuppressionReason =
@@ -344,6 +385,7 @@ export type AuditEntityType =
   | "campaign"
   | "template"
   | "segment"
+  | "customer"
   | "customer_preference"
 
 export type AuditLogEntry = {
@@ -473,6 +515,45 @@ export const campaignApi = {
 
   getCampaignLogs(id: string, signal?: AbortSignal): Promise<CampaignLogsResponse> {
     return apiRequest(`/campaigns/${encodeURIComponent(id)}/logs`, { signal })
+  },
+
+  // Customers (5 endpoints)
+  listCustomers(
+    query: ListCustomersQuery = {},
+    signal?: AbortSignal,
+  ): Promise<CustomerListResponse> {
+    return apiRequest("/customers", {
+      query: {
+        search: query.search,
+        page: query.page,
+        limit: query.limit,
+      },
+      signal,
+    })
+  },
+
+  getCustomer(id: string, signal?: AbortSignal): Promise<ApiCustomer> {
+    return apiRequest(`/customers/${encodeURIComponent(id)}`, { signal })
+  },
+
+  createCustomer(body: CreateCustomerBody): Promise<ApiCustomer> {
+    return apiRequest("/customers", { method: "POST", body })
+  },
+
+  updateCustomer(
+    id: string,
+    body: UpdateCustomerBody,
+  ): Promise<ApiCustomer> {
+    return apiRequest(`/customers/${encodeURIComponent(id)}`, {
+      method: "PUT",
+      body,
+    })
+  },
+
+  deleteCustomer(id: string): Promise<void> {
+    return apiRequest(`/customers/${encodeURIComponent(id)}`, {
+      method: "DELETE",
+    })
   },
 
   // Customer Preferences (2 endpoints)

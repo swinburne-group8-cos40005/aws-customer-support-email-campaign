@@ -2,7 +2,7 @@
 
 A React + TypeScript + Tailwind CSS v4 (Vite) admin app for building and sending
 email campaigns: sign-in, a 4-step campaign wizard, template library, audience
-segments, workspace settings and a help center.
+segments, a customer directory, workspace settings and a help center.
 
 Converted from the Figma Make prototype "Email Campaign Platform Prototype".
 
@@ -87,6 +87,7 @@ src/
 │   ├── OverviewPage.tsx
 │   ├── TemplatesPage.tsx
 │   ├── AudiencePage.tsx
+│   ├── CustomersPage.tsx     # customer directory: search, pagination, CRUD, preferences
 │   ├── SettingsPage.tsx
 │   └── HelpPage.tsx
 │
@@ -99,11 +100,12 @@ src/
 │   │   ├── AppShell.tsx      # themed frame + fixed sidebar
 │   │   ├── Sidebar.tsx
 │   │   └── SectionHeader.tsx # top bar for non-wizard views
-│   └── campaign/             # wizard pieces
-│       ├── CampaignHeader.tsx  CampaignFooter.tsx  Stepper.tsx
-│       ├── TemplateStep.tsx  TemplatePreview.tsx
-│       ├── SetupStep.tsx  AudienceStep.tsx  ReviewStep.tsx
-│       └── SentConfirmation.tsx
+│   ├── campaign/             # wizard pieces
+│   │   ├── CampaignHeader.tsx  CampaignFooter.tsx  Stepper.tsx
+│   │   ├── TemplateStep.tsx  TemplatePreview.tsx
+│   │   ├── SetupStep.tsx  AudienceStep.tsx  ReviewStep.tsx
+│   │   └── SentConfirmation.tsx
+│   └── customers/            # customer directory editor modal
 │
 ├── hooks/
 │   └── useCampaignDraft.ts   # wizard state: step, name, subject, template, segments, schedule…

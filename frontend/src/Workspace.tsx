@@ -8,6 +8,7 @@ import { type CampaignStatus } from "@/lib/api"
 import { AudiencePage } from "@/pages/AudiencePage"
 import { AuditLogsPage } from "@/pages/AuditLogsPage"
 import { CampaignPage, type CampaignPageMode } from "@/pages/CampaignPage"
+import { CustomersPage } from "@/pages/CustomersPage"
 import { HelpPage } from "@/pages/HelpPage"
 import { OverviewPage } from "@/pages/OverviewPage"
 import { SettingsPage } from "@/pages/SettingsPage"
@@ -164,6 +165,7 @@ export function Workspace({
               segments={draft.segments}
             />
           )}
+          {view === "customers" && <CustomersPage />}
           {view === "settings" && (
             <SettingsPage
               onSave={saveSettings}

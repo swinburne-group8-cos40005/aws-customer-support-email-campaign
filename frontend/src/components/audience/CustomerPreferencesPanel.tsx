@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react"
+import { useEffect, useState, type FormEvent } from "react"
 import { Button } from "@/components/ui/Button"
 import { Icon } from "@/components/ui/Icon"
 import {
@@ -14,33 +14,35 @@ const DELIVERABILITY_REASONS = new Set(["bounce", "complaint"])
 /**
  * Customer opt-in/opt-out and suppression inspection panel (`GET` / `PUT`
  * `/v1/customers/{id}/preferences`).
+ *
+ * Without `customerId` it keeps the original lookup-by-UUID behaviour; with
+ * `customerId` it loads that customer immediately and hides the lookup form,
+ * so the Customers page can open it as a modal.
  */
-export function CustomerPreferencesPanel() {
-  const [customerIdInput, setCustomerIdInput] = useState("")
+export function CustomerPreferencesPanel({
+  customerId,
+  embedded = false,
+}: {
+  customerId?: string
+  embedded?: boolean
+} = {}) {
+  const [customerIdInput, setCustomerIdInput] = useState(customerId ?? "")
   const [preferences, setPreferences] = useState<CustomerPreferences | null>(
     null,
   )
   const [optOutReason, setOptOutReason] =
     useState<ApiOptOutReason>("customer_requested")
-  const [loading, setLoading] = useState(false)
+  const [loading, setLoading] = useState(Boolean(customerId))
   const [updating, setUpdating] = useState(false)
   const [error, setError] = useState("")
   const [notice, setNotice] = useState("")
 
-  async function lookupCustomer(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
+  async function fetchPreferences(id: string) {
     setError("")
     setNotice("")
-
-    const trimmed = customerIdInput.trim()
-    if (!isValidUuid(trimmed)) {
-      setError("Enter a valid customer UUID (e.g. 00000000-0000-4000-8000-000000000001).")
-      return
-    }
-
     setLoading(true)
     try {
-      const result = await campaignApi.getCustomerPreferences(trimmed)
+      const result = await campaignApi.getCustomerPreferences(id)
       setPreferences(result)
     } catch (cause) {
       setPreferences(null)
@@ -52,6 +54,26 @@ export function CustomerPreferencesPanel() {
     } finally {
       setLoading(false)
     }
+  }
+
+  useEffect(() => {
+    if (!customerId) return
+    setCustomerIdInput(customerId)
+    void fetchPreferences(customerId)
+    // fetchPreferences only reads setters and the API client.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [customerId])
+
+  async function lookupCustomer(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+
+    const trimmed = customerIdInput.trim()
+    if (!isValidUuid(trimmed)) {
+      setError("Enter a valid customer UUID (e.g. 00000000-0000-4000-8000-000000000001).")
+      return
+    }
+
+    await fetchPreferences(trimmed)
   }
 
   async function handleOptOut() {
@@ -105,7 +127,13 @@ export function CustomerPreferencesPanel() {
     Boolean(preferences?.reason && DELIVERABILITY_REASONS.has(preferences.reason))
 
   return (
-    <section className="mt-7 overflow-hidden rounded-2xl border border-[#E3E1E7] bg-white">
+    <section
+      className={`${
+        embedded
+          ? ""
+          : "mt-7 "
+      }overflow-hidden rounded-2xl border border-[#E3E1E7] bg-white`}
+    >
       <div className="border-b border-[#ECEAEF] p-5">
         <div className="flex items-center gap-2.5">
           <span className="flex size-8 items-center justify-center rounded-lg bg-[#FEE2E2] text-[#B91C1C]">
@@ -116,32 +144,35 @@ export function CustomerPreferencesPanel() {
               Customer preferences & suppression
             </h2>
             <p className="mt-0.5 text-xs text-[#625E6B]">
-              Look up a customer by UUID to inspect email suppression status or
-              toggle opt-in/opt-out.
+              {customerId
+                ? "Inspect this customer's suppression status or toggle opt-in/opt-out."
+                : "Look up a customer by UUID to inspect email suppression status or toggle opt-in/opt-out."}
             </p>
           </div>
         </div>
       </div>
 
       <div className="p-5 space-y-5">
-        <form
-          className="flex flex-col gap-3 sm:flex-row sm:items-end"
-          onSubmit={lookupCustomer}
-        >
-          <label className="flex-1 text-xs font-semibold text-[#403D48]">
-            Customer UUID
-            <input
-              aria-label="Customer UUID"
-              className="field mt-1.5 font-mono text-xs"
-              onChange={(event) => setCustomerIdInput(event.target.value)}
-              placeholder="00000000-0000-4000-8000-000000000001"
-              value={customerIdInput}
-            />
-          </label>
-          <Button disabled={loading || updating} type="submit">
-            {loading ? "Looking up…" : "Look up customer"}
-          </Button>
-        </form>
+        {!customerId && (
+          <form
+            className="flex flex-col gap-3 sm:flex-row sm:items-end"
+            onSubmit={lookupCustomer}
+          >
+            <label className="flex-1 text-xs font-semibold text-[#403D48]">
+              Customer UUID
+              <input
+                aria-label="Customer UUID"
+                className="field mt-1.5 font-mono text-xs"
+                onChange={(event) => setCustomerIdInput(event.target.value)}
+                placeholder="00000000-0000-4000-8000-000000000001"
+                value={customerIdInput}
+              />
+            </label>
+            <Button disabled={loading || updating} type="submit">
+              {loading ? "Looking up…" : "Look up customer"}
+            </Button>
+          </form>
+        )}
 
         {error && (
           <p
@@ -159,6 +190,10 @@ export function CustomerPreferencesPanel() {
           >
             {notice}
           </p>
+        )}
+
+        {loading && !preferences && (
+          <p className="text-xs text-[#625E6B]">Loading preferences…</p>
         )}
 
         {preferences && (
