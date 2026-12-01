@@ -248,6 +248,16 @@ describe('GET /v1/audit-logs (handler composition)', () => {
         expect(listAuditLogsMock).toHaveBeenCalledWith({ limit: 20 });
     });
 
+    test('200: accepts the customer entity written by the directory CRUD routes', async () => {
+        await listAuditLogsHandler(
+            event('GET', '/v1/audit-logs', {
+                queryStringParameters: { entityType: 'customer' },
+            }),
+        );
+
+        expect(listAuditLogsMock).toHaveBeenCalledWith({ entityType: 'customer', limit: 20 });
+    });
+
     test('400: unknown entityType', async () => {
         const res = await listAuditLogsHandler(
             event('GET', '/v1/audit-logs', {

@@ -6,15 +6,15 @@ import { z } from 'zod';
 /**
  * Entity types the audit trail can be filtered by — exactly the values
  * the `audit_logs.entity_type` CHECK allows (db/schema.sql). The
- * contract lists campaign/template/segment (§2.5); `customer_preference`
- * is included because the preference endpoints write it, and omitting
- * it would make their history unfilterable.
+ * contract lists campaign/template/segment (§2.5); `customer` and
+ * `customer_preference` are included because those endpoints write
+ * them, and omitting either would make their history unfilterable.
  */
 export const auditEntityTypeSchema = z.enum(
-    ['campaign', 'template', 'segment', 'customer_preference'],
+    ['campaign', 'template', 'segment', 'customer', 'customer_preference'],
     {
         errorMap: () => ({
-            message: 'entityType must be one of campaign, template, segment, customer_preference.',
+            message: 'entityType must be one of campaign, template, segment, customer, customer_preference.',
         }),
     },
 );
