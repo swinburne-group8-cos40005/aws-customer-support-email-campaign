@@ -147,6 +147,127 @@ Resources:
                   StringEquals:
                     iam:PassedToService: scheduler.amazonaws.com
 
+  UnsubscribeSigningSecret:
+    Type: AWS::SecretsManager::Secret
+    Properties:
+      Name: !Sub csep-unsubscribe-signing-secret-${EnvironmentName}
+      Description: HMAC-SHA256 signing key for one-click customer unsubscribe tokens
+      GenerateSecretString:
+        SecretStringTemplate: '{}'
+        GenerateStringKey: signingKey
+        PasswordLength: 48
+        ExcludePunctuation: true
+
+  PublicUnsubscribeLambdaRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub csep-public-unsubscribe-role-${EnvironmentName}
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole
+        - arn:aws:iam::aws:policy/service-role/AWSLambdaVPCAccessExecutionRole
+      Policies:
+        - PolicyName: CsepPublicUnsubscribeAccess
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: ConnectToApplicationDatabase
+                Effect: Allow
+                Action: rds-db:connect
+                Resource:
+                  - Fn::ImportValue: csep-data-DBProxyUserArn
+              - Sid: ReadUnsubscribeSigningSecret
+                Effect: Allow
+                Action: secretsmanager:GetSecretValue
+                Resource:
+                  - !Ref UnsubscribeSigningSecret
+
+  PublicUnsubscribeFunction:
+    Type: AWS::Lambda::Function
+    Properties:
+      FunctionName: !Sub csep-public-unsubscribe-${EnvironmentName}
+      Runtime: nodejs24.x
+      Handler: public-unsubscribe.handler
+      MemorySize: 256
+      Timeout: 15
+      Architectures: [arm64]
+      Role: !GetAtt PublicUnsubscribeLambdaRole.Arn
+      Code:
+        S3Bucket:
+          Fn::ImportValue: csep-artifact-CodeBucketName
+        S3Key: !Ref ArtifactKey
+      Environment:
+        Variables:
+          DB_HOST:
+            Fn::ImportValue: csep-data-DBProxyEndpoint
+          DB_PORT: !Ref DbPort
+          DB_NAME:
+            Fn::ImportValue: csep-data-DbName
+          DB_USER:
+            Fn::ImportValue: csep-data-DbUsername
+          UNSUBSCRIBE_SECRET_ARN: !Ref UnsubscribeSigningSecret
+      VpcConfig:
+        SecurityGroupIds:
+          - !GetAtt LambdaSecurityGroup.GroupId
+        SubnetIds: !Ref SubnetIds
+
+  PublicUnsubscribeIntegration:
+    Type: AWS::ApiGatewayV2::Integration
+    Properties:
+      ApiId: !Ref HttpApi
+      IntegrationType: AWS_PROXY
+      IntegrationUri: !Sub
+        - "arn:aws:apigateway:${Region}:lambda:path/2015-03-31/functions/${FunctionArn}/invocations"
+        - Region: !Ref AWS::Region
+          FunctionArn: !GetAtt PublicUnsubscribeFunction.Arn
+      PayloadFormatVersion: "2.0"
+
+  PublicUnsubscribeGetRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref HttpApi
+      RouteKey: "GET /v1/public/unsubscribe"
+      AuthorizationType: NONE
+      Target: !Sub "integrations/${PublicUnsubscribeIntegration}"
+
+  PublicUnsubscribePostRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref HttpApi
+      RouteKey: "POST /v1/public/unsubscribe"
+      AuthorizationType: NONE
+      Target: !Sub "integrations/${PublicUnsubscribeIntegration}"
+
+  PublicUnsubscribeGetInvokePermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !Ref PublicUnsubscribeFunction
+      Action: lambda:InvokeFunction
+      Principal: apigateway.amazonaws.com
+      SourceArn: !Sub
+        - "arn:aws:execute-api:${Region}:${AccountId}:${ApiId}/*/GET/v1/public/unsubscribe"
+        - Region: !Ref AWS::Region
+          AccountId: !Ref AWS::AccountId
+          ApiId: !Ref HttpApi
+
+  PublicUnsubscribePostInvokePermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !Ref PublicUnsubscribeFunction
+      Action: lambda:InvokeFunction
+      Principal: apigateway.amazonaws.com
+      SourceArn: !Sub
+        - "arn:aws:execute-api:${Region}:${AccountId}:${ApiId}/*/POST/v1/public/unsubscribe"
+        - Region: !Ref AWS::Region
+          AccountId: !Ref AWS::AccountId
+          ApiId: !Ref HttpApi
+
   CreateCampaignFunction:
     Type: AWS::Lambda::Function
     Properties:
@@ -1550,6 +1671,11 @@ Resources:
           PolicyDocument:
             Version: "2012-10-17"
             Statement:
+              - Sid: ReadUnsubscribeSigningSecret
+                Effect: Allow
+                Action: secretsmanager:GetSecretValue
+                Resource:
+                  - !Ref UnsubscribeSigningSecret
               - Sid: ConnectToApplicationDatabase
                 Effect: Allow
                 Action: rds-db:connect
@@ -1596,6 +1722,8 @@ Resources:
         S3Key: !Ref WorkerArtifactKey
       Environment:
         Variables:
+          UNSUBSCRIBE_SECRET_ARN: !Ref UnsubscribeSigningSecret
+          PUBLIC_API_BASE_URL: !GetAtt HttpApi.ApiEndpoint
           DB_HOST:
             Fn::ImportValue: csep-data-DBProxyEndpoint
           DB_PORT: !Ref DbPort

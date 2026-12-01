@@ -10,7 +10,7 @@ Templates implement ADR-0004 (CloudFormation YAML, stacks named `csep-<concern>`
 | `cloudfront.yaml` | `csep-cloudfront` | Private frontend S3 bucket and CloudFront distribution | new |
 | `auth.yaml` | `csep-auth` | Cognito user pool + OAuth domain + web app client (SRP, refresh rotation, revocation) | merged (#9) |
 | `data.yaml` | `csep-data` | Aurora Serverless v2 cluster and instance, RDS Proxy, managed master and app-user secrets | merged (#4) |
-| `vpc-endpoints.yaml` | `csep-vpc-endpoints` | PrivateLink Interface Endpoints (`scheduler`, `lambda`, `sqs`, `email`) for in-VPC Lambda egress | new (#103) |
+| `vpc-endpoints.yaml` | `csep-vpc-endpoints` | PrivateLink Interface Endpoints (`scheduler`, `lambda`, `sqs`, `email`, `secretsmanager`) for in-VPC Lambda egress | new (#103) |
 | `api.yaml` | `csep-api` | HTTP API, JWT authorizer, campaign Lambdas, scoped `rds-db:connect` role | merged (#5) |
 | `dispatcher.yaml` | `csep-dispatcher` | EventBridge Scheduler, Dispatcher Lambda, send SQS queue + DLQ | this PR (#26) |
 | `ses.yaml` | `csep-ses` | SES configuration set, SNS events topic, and send/delivery/bounce/complaint event destination | this PR (#54, #59) |
@@ -208,7 +208,7 @@ aws cloudformation deploy \
 
 ### 3b. csep-vpc-endpoints
 
-VPC-attached Lambdas do not receive public IPv4 addresses even in default VPC subnets, so outbound HTTPS calls to AWS service endpoints time out without a NAT Gateway or PrivateLink Interface Endpoints. `csep-vpc-endpoints` provisions Interface Endpoints (`scheduler`, `lambda`, `sqs`, and `email` for SES HTTPS API) with `PrivateDnsEnabled: true` so the existing AWS SDK clients route over private TCP 443 inside the VPC with zero backend code changes and without exposing RDS publicly (`PubliclyAccessible: false`).
+VPC-attached Lambdas do not receive public IPv4 addresses even in default VPC subnets, so outbound HTTPS calls to AWS service endpoints time out without a NAT Gateway or PrivateLink Interface Endpoints. `csep-vpc-endpoints` provisions Interface Endpoints (`scheduler`, `lambda`, `sqs`, `email` for the SES HTTPS API, and `secretsmanager` for the unsubscribe signing key) with `PrivateDnsEnabled: true` so the existing AWS SDK clients route over private TCP 443 inside the VPC with zero backend code changes and without exposing RDS publicly (`PubliclyAccessible: false`).
 
 Deploy on demand (single subnet in `dev` to halve AWS Free-Plan hourly charges; multi-AZ subnets in `staging`/`prod` for high availability):
 
@@ -325,6 +325,8 @@ aws cloudformation deploy \
 `csep-api` imports the Cognito client ID and issuer, the database endpoint, name, and username, the artifact bucket name, the Dispatcher Lambda ARN, and the `csep-ses` configuration-set name. Deploy `csep-dispatcher` and `csep-ses` first. The API `/send` function invokes the Dispatcher ARN asynchronously; the Worker Lambda (also in this stack) consumes the send queue, renders the template, and calls SES. Its `rds-db:connect` grant is scoped to the RDS Proxy resource ID and the exact database user `csep_app`; the Lambda has no Secrets Manager permission or database password.
 
 `WorkerArtifactKey` is required: `backend/scripts/package.mjs` produces `worker.zip`, and the deploy fails at the template-parameter step if the key is missing. `backend/scripts/package.mjs` builds four bundles (`api.zip`, `dispatcher.zip`, `events.zip`, `worker.zip`); the release workflow publishes them together.
+
+The same stack creates the unsubscribe signing secret (`csep-unsubscribe-signing-secret-dev`) and the public `GET|POST /v1/public/unsubscribe` route with `AuthorizationType: NONE`. The Worker reads the secret through `UNSUBSCRIBE_SECRET_ARN` and embeds a 90-day signed link plus RFC 8058 `List-Unsubscribe` headers in every campaign email; see `docs/api-contract.md` §2.7. The public Lambda reuses `api.zip`, so no extra artifact key is needed.
 
 ### 7. csep-observability
 
