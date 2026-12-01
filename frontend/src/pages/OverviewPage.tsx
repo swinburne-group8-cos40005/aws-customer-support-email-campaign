@@ -1,5 +1,5 @@
 import { useState } from "react"
-import { type StatsOverview } from "@/api/stats"
+import { type CampaignStatus, type StatsOverview } from "@/api/stats"
 import { AlertBanner } from "@/components/stats/AlertBanner"
 import { CampaignStatsPanel } from "@/components/stats/CampaignStatsPanel"
 import { ErrorState } from "@/components/stats/ErrorState"
@@ -15,9 +15,22 @@ import { formatDateTime, formatNumber, formatRate } from "@/utils/format"
 
 const RECENT_CAMPAIGN_LIMIT = 10
 
-const statusOrder = ["draft", "scheduled", "sending", "completed", "failed", "cancelled"] as const
+const statusOrder = [
+  "draft",
+  "scheduled",
+  "sending",
+  "completed",
+  "failed",
+  "cancelled",
+] as const
 
-export function OverviewPage({ onCreate }: { onCreate: () => void }) {
+export function OverviewPage({
+  onCreate,
+  onFilterStatus,
+}: {
+  onCreate: () => void
+  onFilterStatus?: (status: CampaignStatus) => void
+}) {
   const { data, error, loading, reload } = useStatsOverview(RECENT_CAMPAIGN_LIMIT)
   const [selectedId, setSelectedId] = useState<string | null>(null)
 
@@ -44,6 +57,7 @@ export function OverviewPage({ onCreate }: { onCreate: () => void }) {
       {data && (
         <Dashboard
           data={data}
+          onFilterStatus={onFilterStatus}
           onSelect={setSelectedId}
           refreshError={error?.message ?? null}
           selectedId={selectedId}
@@ -58,10 +72,15 @@ function LoadingState() {
     <div aria-busy="true" className="mt-8">
       <div className="grid gap-4 md:grid-cols-4">
         {[0, 1, 2, 3].map((index) => (
-          <div className="h-[128px] animate-pulse rounded-2xl border border-[#E3E1E7] bg-white" key={index} />
+          <div
+            className="h-[128px] animate-pulse rounded-2xl border border-[#E3E1E7] bg-white"
+            key={index}
+          />
         ))}
       </div>
-      <p className="mt-6 text-center text-xs text-[#625E6B]">Loading statistics…</p>
+      <p className="mt-6 text-center text-xs text-[#625E6B]">
+        Loading statistics…
+      </p>
     </div>
   )
 }
@@ -70,19 +89,25 @@ function Dashboard({
   data,
   selectedId,
   onSelect,
+  onFilterStatus,
   refreshError,
 }: {
   data: StatsOverview
   selectedId: string | null
   onSelect: (campaignId: string | null) => void
+  onFilterStatus?: (status: CampaignStatus) => void
   refreshError: string | null
 }) {
-  const { totals, rates, alerts, thresholds, campaignsByStatus, recentCampaigns } = data
+  const { totals, rates, alerts, thresholds, campaignsByStatus, recentCampaigns } =
+    data
 
   return (
     <>
       {refreshError && (
-        <p className="mt-4 rounded-xl bg-[#FEF3C7] px-4 py-2 text-xs text-[#B45309]" role="status">
+        <p
+          className="mt-4 rounded-xl bg-[#FEF3C7] px-4 py-2 text-xs text-[#B45309]"
+          role="status"
+        >
           Could not refresh: {refreshError} Showing the last loaded data.
         </p>
       )}
@@ -116,14 +141,30 @@ function Dashboard({
       </div>
 
       <section className="mt-6 rounded-2xl border border-[#E3E1E7] bg-white p-5 sm:px-6">
-        <h2 className="text-sm font-semibold text-[#302D37]">Campaigns by status</h2>
-        <ul className="mt-4 grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-6">
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="text-sm font-semibold text-[#302D37]">
+            Campaigns by status
+          </h2>
+          {onFilterStatus && (
+            <span className="text-[11px] text-[#625E6B]">
+              Click a status to view matching campaigns
+            </span>
+          )}
+        </div>
+        <ul className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
           {statusOrder.map((status) => (
-            <li className="flex flex-col gap-1.5" key={status}>
-              <StatusPill status={status} />
-              <span className="text-xl font-semibold text-[#302D37]">
-                {formatNumber(campaignsByStatus[status] ?? 0)}
-              </span>
+            <li key={status}>
+              <button
+                className="flex w-full flex-col gap-1.5 rounded-xl border border-transparent p-2.5 text-left transition hover:border-[#E3E1E7] hover:bg-[#F8F7FB]"
+                disabled={!onFilterStatus}
+                onClick={() => onFilterStatus?.(status)}
+                type="button"
+              >
+                <StatusPill status={status} />
+                <span className="text-xl font-semibold text-[#302D37]">
+                  {formatNumber(campaignsByStatus[status] ?? 0)}
+                </span>
+              </button>
             </li>
           ))}
         </ul>
@@ -132,9 +173,11 @@ function Dashboard({
       <section className="mt-6 overflow-hidden rounded-2xl border border-[#E3E1E7] bg-white">
         <div className="flex items-center justify-between border-b border-[#ECEAEF] px-5 py-4 sm:px-6">
           <div>
-            <h2 className="text-sm font-semibold text-[#302D37]">Recent campaigns</h2>
+            <h2 className="text-sm font-semibold text-[#302D37]">
+              Recent campaigns
+            </h2>
             <p className="mt-1 text-xs text-[#625E6B]">
-              Select a campaign for its full results and status history
+              Select a campaign for its statistics, status history, and delivery logs
             </p>
           </div>
           <p className="hidden text-[11px] text-[#625E6B] sm:block">
@@ -163,15 +206,22 @@ function Dashboard({
                 }`}
                 key={campaign.campaignId}
                 onClick={() =>
-                  onSelect(selectedId === campaign.campaignId ? null : campaign.campaignId)
+                  onSelect(
+                    selectedId === campaign.campaignId
+                      ? null
+                      : campaign.campaignId,
+                  )
                 }
+                type="button"
               >
                 <div className="flex min-w-0 items-center gap-3">
                   <span className="flex size-9 shrink-0 items-center justify-center rounded-[10px] bg-[#FEE2E2] text-[#B91C1C]">
                     <Icon name="mail" size={16} />
                   </span>
                   <div className="min-w-0">
-                    <p className="truncate text-xs font-semibold text-[#3D3945]">{campaign.name}</p>
+                    <p className="truncate text-xs font-semibold text-[#3D3945]">
+                      {campaign.name}
+                    </p>
                     <p className="mt-0.5 text-[11px] text-[#625E6B]">
                       {campaign.scheduledAt
                         ? formatDateTime(campaign.scheduledAt)
@@ -198,7 +248,11 @@ function Dashboard({
       </section>
 
       {selectedId && (
-        <CampaignStatsPanel campaignId={selectedId} onClose={() => onSelect(null)} />
+        <CampaignStatsPanel
+          campaignId={selectedId}
+          key={selectedId}
+          onClose={() => onSelect(null)}
+        />
       )}
     </>
   )

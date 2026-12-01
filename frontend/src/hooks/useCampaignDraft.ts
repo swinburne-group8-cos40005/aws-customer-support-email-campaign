@@ -1,12 +1,15 @@
-import { useEffect, useState } from "react"
+import { useCallback, useEffect, useState } from "react"
 import {
   campaignApi,
   type ApiSegment,
   type ApiTemplate,
   type Campaign,
   type CreateSegmentBody,
+  type CreateTemplateBody,
   type SegmentPreview,
+  type UpdateTemplateBody,
 } from "@/lib/api"
+import { localDateTimeToUtcIso, validateScheduleLeadTime } from "@/utils/dates"
 
 export function useCampaignDraft() {
   const [templates, setTemplates] = useState<ApiTemplate[]>([])
@@ -16,9 +19,96 @@ export function useCampaignDraft() {
   const [campaignName, setCampaignName] = useState("")
   const [campaign, setCampaign] = useState<Campaign | null>(null)
   const [preview, setPreview] = useState<SegmentPreview | null>(null)
+  const [loadingCatalog, setLoadingCatalog] = useState(true)
   const [loadError, setLoadError] = useState("")
   const [error, setError] = useState("")
   const [busy, setBusy] = useState(false)
+
+  const loadCatalog = useCallback(async (signal?: AbortSignal) => {
+    setLoadingCatalog(true)
+    setLoadError("")
+    try {
+      const [loadedTemplates, loadedSegments] = await Promise.all([
+        campaignApi.templates(signal),
+        campaignApi.segments(signal),
+      ])
+      if (signal?.aborted) return
+      setTemplates(loadedTemplates)
+      setSegments(loadedSegments)
+      setTemplateId((current) =>
+        current && loadedTemplates.some((item) => item.templateId === current)
+          ? current
+          : loadedTemplates[0]?.templateId ?? "",
+      )
+    } catch (cause: unknown) {
+      if (signal?.aborted) return
+      setLoadError(
+        cause instanceof Error ? cause.message : "Could not load workspace data.",
+      )
+    } finally {
+      if (!signal?.aborted) {
+        setLoadingCatalog(false)
+      }
+    }
+  }, [])
+
+  useEffect(() => {
+    const controller = new AbortController()
+    void loadCatalog(controller.signal)
+    return () => controller.abort()
+  }, [loadCatalog])
+
+  useEffect(() => {
+    const controller = new AbortController()
+    setPreview(null)
+    if (!segmentId) return () => controller.abort()
+
+    campaignApi
+      .previewSegment(segmentId, controller.signal)
+      .then((result) => {
+        if (!controller.signal.aborted) setPreview(result)
+      })
+      .catch((cause: unknown) => {
+        if (!controller.signal.aborted) {
+          setError(
+            cause instanceof Error
+              ? cause.message
+              : "Could not preview this segment.",
+          )
+        }
+      })
+
+    return () => controller.abort()
+  }, [segmentId])
+
+  async function createTemplate(body: CreateTemplateBody): Promise<ApiTemplate> {
+    const created = await campaignApi.createTemplate(body)
+    setTemplates((current) => [created, ...current])
+    setTemplateId((current) => current || created.templateId)
+    return created
+  }
+
+  async function updateTemplate(
+    id: string,
+    body: UpdateTemplateBody,
+  ): Promise<ApiTemplate> {
+    const updated = await campaignApi.updateTemplate(id, body)
+    setTemplates((current) =>
+      current.map((item) => (item.templateId === id ? updated : item)),
+    )
+    return updated
+  }
+
+  async function deleteTemplate(id: string): Promise<void> {
+    await campaignApi.deleteTemplate(id)
+    setTemplates((current) => {
+      const next = current.filter((item) => item.templateId !== id)
+      setTemplateId((selected) =>
+        selected === id ? next[0]?.templateId ?? "" : selected,
+      )
+      return next
+    })
+  }
 
   async function createSegment(body: CreateSegmentBody): Promise<ApiSegment> {
     const segment = await campaignApi.createSegment(body)
@@ -26,40 +116,27 @@ export function useCampaignDraft() {
     return segment
   }
 
-  useEffect(() => {
-    let active = true
-    Promise.all([campaignApi.templates(), campaignApi.segments()])
-      .then(([loadedTemplates, loadedSegments]) => {
-        if (!active) return
-        setTemplates(loadedTemplates)
-        setSegments(loadedSegments)
-        setTemplateId(loadedTemplates[0]?.templateId ?? "")
-      })
-      .catch((cause: unknown) => {
-        if (active) setLoadError(cause instanceof Error ? cause.message : "Could not load campaign data.")
-      })
-    return () => {
-      active = false
-    }
+  const startNewDraft = useCallback(
+    (presetTemplateId?: string) => {
+      setCampaign(null)
+      setCampaignName("")
+      setSegmentId("")
+      setPreview(null)
+      setError("")
+      setTemplateId((current) =>
+        presetTemplateId ?? current ?? templates[0]?.templateId ?? "",
+      )
+    },
+    [templates],
+  )
+
+  const loadExistingDraft = useCallback((existing: Campaign) => {
+    setCampaign(existing)
+    setCampaignName(existing.name)
+    setTemplateId(existing.templateId)
+    setSegmentId(existing.segmentId)
+    setError("")
   }, [])
-
-  useEffect(() => {
-    let active = true
-    setPreview(null)
-    if (!segmentId) return
-
-    campaignApi.previewSegment(segmentId)
-      .then((result) => {
-        if (active) setPreview(result)
-      })
-      .catch((cause: unknown) => {
-        if (active) setError(cause instanceof Error ? cause.message : "Could not preview this segment.")
-      })
-
-    return () => {
-      active = false
-    }
-  }, [segmentId])
 
   const body = (): { name: string; templateId: string; segmentId: string } => {
     if (!campaignName.trim() || !templateId || !segmentId) {
@@ -70,9 +147,10 @@ export function useCampaignDraft() {
 
   async function persistDraft(): Promise<Campaign> {
     const payload = body()
-    const saved = campaign 
-      ? await campaignApi.updateDraft(campaign.campaignId, payload)
-      : await campaignApi.createDraft(payload)
+    const saved =
+      campaign && campaign.status === "draft"
+        ? await campaignApi.updateDraft(campaign.campaignId, payload)
+        : await campaignApi.createDraft(payload)
     setCampaign(saved)
     return saved
   }
@@ -93,6 +171,11 @@ export function useCampaignDraft() {
   return {
     templates,
     segments,
+    loadingCatalog,
+    reloadCatalog: () => loadCatalog(),
+    createTemplate,
+    updateTemplate,
+    deleteTemplate,
     createSegment,
     templateId,
     setTemplateId,
@@ -104,16 +187,24 @@ export function useCampaignDraft() {
     preview,
     loadError,
     error,
+    clearError: () => setError(""),
     busy,
+    hasCompleteFields: Boolean(
+      campaignName.trim() && templateId && segmentId,
+    ),
+    startNewDraft,
+    loadExistingDraft,
 
-    // Call when entering review step: creates initial draft
     saveDraft: () => run(persistDraft),
 
-    // Each operation updates the draft first, then performs the transition
     schedule: (date: string, time: string) =>
       run(async () => {
+        const scheduledAt = localDateTimeToUtcIso(date, time)
+        const leadError = validateScheduleLeadTime(scheduledAt)
+        if (leadError) {
+          throw new Error(leadError)
+        }
         const draft = await persistDraft()
-        const scheduledAt = new Date(`${date}T${time}`).toISOString()
         const result = await campaignApi.schedule(draft.campaignId, scheduledAt)
         setCampaign(result)
         return result
@@ -130,10 +221,10 @@ export function useCampaignDraft() {
     cancelScheduled: () =>
       campaign
         ? run(async () => {
-          const result = await campaignApi.cancel(campaign.campaignId)
-          setCampaign(result)
-          return result
-        })
+            const result = await campaignApi.cancel(campaign.campaignId)
+            setCampaign(result)
+            return result
+          })
         : Promise.resolve(null),
   }
 }

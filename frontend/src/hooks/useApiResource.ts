@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useState } from "react"
-import { ApiRequestError } from "@/api/client"
+import { ApiError } from "@/lib/api"
 
 export type ApiResource<T> = {
   data: T | null
-  error: ApiRequestError | null
+  error: ApiError | null
   loading: boolean
   reload: () => void
 }
@@ -18,13 +18,14 @@ export function useApiResource<T>(
   enabled = true,
 ): ApiResource<T> {
   const [data, setData] = useState<T | null>(null)
-  const [error, setError] = useState<ApiRequestError | null>(null)
+  const [error, setError] = useState<ApiError | null>(null)
   const [loading, setLoading] = useState(enabled)
   const [reloadKey, setReloadKey] = useState(0)
 
   useEffect(() => {
     if (!enabled) {
       setLoading(false)
+      setError(null)
       return
     }
     const controller = new AbortController()
@@ -32,15 +33,20 @@ export function useApiResource<T>(
     setError(null)
     load(controller.signal)
       .then((result) => {
+        if (controller.signal.aborted) return
         setData(result)
         setLoading(false)
       })
       .catch((err: unknown) => {
         if (controller.signal.aborted) return
         setError(
-          err instanceof ApiRequestError
+          err instanceof ApiError
             ? err
-            : new ApiRequestError(0, "UNKNOWN", "Something went wrong while loading the data."),
+            : new ApiError(
+                err instanceof Error ? err.message : "Something went wrong while loading the data.",
+                "UNKNOWN",
+                0,
+              ),
         )
         setLoading(false)
       })

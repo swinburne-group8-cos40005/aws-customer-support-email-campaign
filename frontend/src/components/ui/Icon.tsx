@@ -12,10 +12,12 @@ export type IconName =
   | "copy"
   | "edit"
   | "eye"
+  | "filter"
   | "grid"
   | "help"
   | "image"
   | "layers"
+  | "list"
   | "logout"
   | "mail"
   | "menu"
@@ -26,9 +28,12 @@ export type IconName =
   | "refresh"
   | "search"
   | "settings"
+  | "shield"
   | "sparkles"
   | "sun"
+  | "trash"
   | "users"
+  | "x"
 
 const iconPaths: Record<IconName, ReactNode> = {
   alert: (
@@ -86,6 +91,7 @@ const iconPaths: Record<IconName, ReactNode> = {
       <circle cx="12" cy="12" r="2.5" />
     </>
   ),
+  filter: <path d="M22 3H2l8 9.46V19l4 2v-8.54L22 3Z" />,
   grid: (
     <>
       <rect width="7" height="7" x="3" y="3" rx="1" />
@@ -113,6 +119,7 @@ const iconPaths: Record<IconName, ReactNode> = {
       <path d="m3 12 9 5 9-5M3 17l9 5 9-5" />
     </>
   ),
+  list: <path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01" />,
   logout: (
     <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9" />
   ),
@@ -145,6 +152,7 @@ const iconPaths: Record<IconName, ReactNode> = {
       <path d="M19.4 15a1.7 1.7 0 0 0 .34 1.88l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.88-.34 1.7 1.7 0 0 0-1.03 1.56V21a2 2 0 1 1-4 0v-.09A1.7 1.7 0 0 0 9 19.37a1.7 1.7 0 0 0-1.88.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.7 1.7 0 0 0 4.63 15 1.7 1.7 0 0 0 3.09 14H3a2 2 0 1 1 0-4h.09A1.7 1.7 0 0 0 4.63 9a1.7 1.7 0 0 0-.34-1.88l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.7 1.7 0 0 0 9 4.63h.01A1.7 1.7 0 0 0 10 3.09V3a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 1 1.54 1.7 1.7 0 0 0 1.88-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.7 1.7 0 0 0 19.37 9v.01A1.7 1.7 0 0 0 20.91 10H21a2 2 0 1 1 0 4h-.09A1.7 1.7 0 0 0 19.4 15Z" />
     </>
   ),
+  shield: <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z" />,
   sparkles: (
     <path d="m12 3-1.2 3.2L8 7.5l2.8 1.3L12 12l1.2-3.2L16 7.5l-2.8-1.3L12 3ZM5 14l-.8 2.2L2 17l2.2.8L5 20l.8-2.2L8 17l-2.2-.8L5 14ZM19 12l-.8 2.2L16 15l2.2.8L19 18l.8-2.2L22 15l-2.2-.8L19 12Z" />
   ),
@@ -154,6 +162,11 @@ const iconPaths: Record<IconName, ReactNode> = {
       <path d="M12 2v2M12 20v2M4.93 4.93l1.42 1.42M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.42-1.42M17.66 6.34l1.41-1.41" />
     </>
   ),
+  trash: (
+    <>
+      <path d="M3 6h18M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
+    </>
+  ),
   users: (
     <>
       <path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" />
@@ -161,6 +174,7 @@ const iconPaths: Record<IconName, ReactNode> = {
       <path d="M17 11a4 4 0 0 0 0-8M23 21v-2a4 4 0 0 0-3-3.87" />
     </>
   ),
+  x: <path d="M18 6 6 18M6 6l12 12" />,
 }
 
 export function Icon({ name, size = 18 }: { name: IconName; size?: number }) {

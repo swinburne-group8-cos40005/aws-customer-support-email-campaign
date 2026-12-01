@@ -2,7 +2,7 @@ import { type ReactNode } from "react"
 import { Sidebar } from "@/components/layout/Sidebar"
 import { type AppView, type WorkspaceSettings } from "@/types"
 
-/** Themed page frame with the fixed sidebar; every signed-in screen renders inside it. */
+/** Themed page frame with fixed sidebar on desktop and drawer on mobile. */
 export function AppShell({
   darkMode,
   view,
@@ -10,6 +10,8 @@ export function AppShell({
   onLogout,
   children,
   workspaceSettings,
+  mobileMenuOpen = false,
+  onCloseMobileMenu,
 }: {
   darkMode: boolean
   view: AppView
@@ -17,6 +19,8 @@ export function AppShell({
   onLogout: () => void
   children: ReactNode
   workspaceSettings: WorkspaceSettings
+  mobileMenuOpen?: boolean
+  onCloseMobileMenu?: () => void
 }) {
   return (
     <div
@@ -25,6 +29,8 @@ export function AppShell({
       } min-h-screen bg-[#F7F7F9] transition-colors lg:pl-[232px]`}
     >
       <Sidebar
+        mobileOpen={mobileMenuOpen}
+        onCloseMobile={onCloseMobileMenu}
         onLogout={onLogout}
         onViewChange={onViewChange}
         view={view}
