@@ -5,18 +5,31 @@ import type { SegmentRow } from '#repositories/segment.repository';
 import { runInTransaction } from '#db/connection';
 
 import {
+    addSegmentCustomers,
     createSegment,
+    deleteSegment,
+    listSegmentMembers,
     listSegments,
     previewSegment,
+    removeSegmentCustomer,
+    updateSegment,
 } from '#services/segment.service';
 
 import { insertAuditRecord } from '#repositories/audit-log.repository';
 import {
+    addCustomersToSegment,
+    countCampaignsUsingSegment,
     countSegmentRecipients,
     countSegmentSuppressedRecipients,
+    deleteSegmentRow,
+    findCustomerIds,
     findSegmentRowById,
+    findSegmentRowForUpdate,
     insertSegmentRow,
+    listSegmentMemberRows,
     listSegmentRows,
+    removeCustomerFromSegment,
+    updateSegmentRow,
 } from '#repositories/segment.repository';
 
 
@@ -33,6 +46,14 @@ jest.mock('#repositories/segment.repository', () => ({
     listSegmentRows: jest.fn(),
     countSegmentRecipients: jest.fn(),
     countSegmentSuppressedRecipients: jest.fn(),
+    findSegmentRowForUpdate: jest.fn(),
+    updateSegmentRow: jest.fn(),
+    deleteSegmentRow: jest.fn(),
+    countCampaignsUsingSegment: jest.fn(),
+    listSegmentMemberRows: jest.fn(),
+    findCustomerIds: jest.fn(),
+    addCustomersToSegment: jest.fn(),
+    removeCustomerFromSegment: jest.fn(),
 }));
 
 jest.mock('#repositories/audit-log.repository', () => ({
@@ -46,6 +67,14 @@ const findSegmentRowByIdMock = findSegmentRowById as jest.Mock;
 const listSegmentRowsMock = listSegmentRows as jest.Mock;
 const countSegmentRecipientsMock = countSegmentRecipients as jest.Mock;
 const countSegmentSuppressedRecipientsMock = countSegmentSuppressedRecipients as jest.Mock;
+const findSegmentRowForUpdateMock = findSegmentRowForUpdate as jest.Mock;
+const updateSegmentRowMock = updateSegmentRow as jest.Mock;
+const deleteSegmentRowMock = deleteSegmentRow as jest.Mock;
+const countCampaignsUsingSegmentMock = countCampaignsUsingSegment as jest.Mock;
+const listSegmentMemberRowsMock = listSegmentMemberRows as jest.Mock;
+const findCustomerIdsMock = findCustomerIds as jest.Mock;
+const addCustomersToSegmentMock = addCustomersToSegment as jest.Mock;
+const removeCustomerFromSegmentMock = removeCustomerFromSegment as jest.Mock;
 
 const SEGMENT_ID = '11111111-1111-4000-8000-000000000001';
 const USER_ID = 'usr-agent-1';
@@ -83,6 +112,42 @@ beforeEach(() => {
 
     countSegmentSuppressedRecipientsMock.mockReset();
     countSegmentSuppressedRecipientsMock.mockResolvedValue(142);
+
+    findSegmentRowForUpdateMock.mockReset();
+    findSegmentRowForUpdateMock.mockResolvedValue(row());
+
+    updateSegmentRowMock.mockReset();
+    updateSegmentRowMock.mockImplementation(async (_tx, _id, input) => ({
+        ...row(),
+        name: input.name ?? row().name,
+    }));
+
+    deleteSegmentRowMock.mockReset();
+    deleteSegmentRowMock.mockResolvedValue(true);
+
+    countCampaignsUsingSegmentMock.mockReset();
+    countCampaignsUsingSegmentMock.mockResolvedValue(0);
+
+    listSegmentMemberRowsMock.mockReset();
+    listSegmentMemberRowsMock.mockResolvedValue({
+        rows: [{
+            customer_id: '22222222-2222-4222-8222-222222222222',
+            email: 'member@example.com',
+            first_name: 'Member',
+            attributes: { tier: 'gold' },
+            created_at: '2026-10-01T03:00:00.000Z',
+        }],
+        totalItems: 1,
+    });
+
+    findCustomerIdsMock.mockReset();
+    findCustomerIdsMock.mockImplementation(async (_tx, ids) => ids);
+
+    addCustomersToSegmentMock.mockReset();
+    addCustomersToSegmentMock.mockImplementation(async (_tx, _id, ids) => ids);
+
+    removeCustomerFromSegmentMock.mockReset();
+    removeCustomerFromSegmentMock.mockResolvedValue(true);
 });
 
 describe('listSegments', () => {
@@ -124,6 +189,91 @@ describe('createSegment', () => {
             name: 'Gold Customers in Hanoi',
             rules: { city: 'Hanoi', tier: 'gold' },
         });
+    });
+});
+
+describe('updateSegment', () => {
+    test('updates fields and audits before/after snapshots', async () => {
+        const updated = await updateSegment({
+            segmentId: SEGMENT_ID,
+            name: 'Updated name',
+            userId: USER_ID,
+        });
+
+        expect(updated.name).toBe('Updated name');
+        expect(updateSegmentRowMock).toHaveBeenCalledWith(tx, SEGMENT_ID, {
+            name: 'Updated name',
+            description: undefined,
+            rules: undefined,
+        });
+        expect(insertAuditRecordMock).toHaveBeenCalledWith(tx, expect.objectContaining({
+            action: 'update',
+            entityType: 'segment',
+            entityId: SEGMENT_ID,
+        }));
+    });
+});
+
+describe('deleteSegment', () => {
+    test('deletes an unused segment and audits it', async () => {
+        await deleteSegment(SEGMENT_ID, USER_ID);
+
+        expect(deleteSegmentRowMock).toHaveBeenCalledWith(tx, SEGMENT_ID);
+        expect(insertAuditRecordMock).toHaveBeenCalledWith(tx, expect.objectContaining({
+            action: 'delete',
+            entityType: 'segment',
+            changes: expect.objectContaining({ after: null }),
+        }));
+    });
+
+    test('rejects deletion when a campaign references the segment', async () => {
+        countCampaignsUsingSegmentMock.mockResolvedValue(2);
+
+        await expect(deleteSegment(SEGMENT_ID, USER_ID)).rejects.toMatchObject({
+            statusCode: 409,
+            code: 'CONFLICT',
+        });
+        expect(deleteSegmentRowMock).not.toHaveBeenCalled();
+    });
+});
+
+describe('segment membership', () => {
+    test('lists members with the customer pagination shape', async () => {
+        await expect(listSegmentMembers(SEGMENT_ID, {
+            search: 'member',
+            page: 1,
+            limit: 20,
+        })).resolves.toMatchObject({
+            data: [{ customerId: '22222222-2222-4222-8222-222222222222', email: 'member@example.com' }],
+            pagination: { currentPage: 1, totalPages: 1, totalItems: 1 },
+        });
+    });
+
+    test('adds members idempotently and audits actual additions', async () => {
+        const customerId = '22222222-2222-4222-8222-222222222222';
+        await expect(addSegmentCustomers(SEGMENT_ID, [customerId], USER_ID)).resolves.toEqual({
+            addedCount: 1,
+        });
+        expect(addCustomersToSegmentMock).toHaveBeenCalledWith(tx, SEGMENT_ID, [customerId]);
+        expect(insertAuditRecordMock).toHaveBeenCalledWith(tx, expect.objectContaining({
+            action: 'update',
+            changes: { addedCustomerIds: [customerId] },
+        }));
+
+        insertAuditRecordMock.mockClear();
+        addCustomersToSegmentMock.mockResolvedValueOnce([]);
+        await expect(addSegmentCustomers(SEGMENT_ID, [customerId], USER_ID)).resolves.toEqual({
+            addedCount: 0,
+        });
+        expect(insertAuditRecordMock).not.toHaveBeenCalled();
+    });
+
+    test('removes membership and audits the change', async () => {
+        const customerId = '22222222-2222-4222-8222-222222222222';
+        await expect(removeSegmentCustomer(SEGMENT_ID, customerId, USER_ID)).resolves.toBe(true);
+        expect(insertAuditRecordMock).toHaveBeenCalledWith(tx, expect.objectContaining({
+            changes: { removedCustomerId: customerId },
+        }));
     });
 });
 
