@@ -1,7 +1,8 @@
 import type { APIGatewayProxyEventV2 } from 'aws-lambda';
 import type { UnsubscribeDependencies } from '#services/unsubscribe.service';
 
-import { handlePublicUnsubscribe } from '#handlers/public-unsubscribe';
+import { handlePublicUnsubscribe, handler as lambdaHandler } from '#handlers/public-unsubscribe';
+import { clearCachedUnsubscribeSecret } from '#config/unsubscribe-secret';
 import {
     appendUnsubscribeFooter,
     buildRawMimeMessage,
@@ -18,21 +19,26 @@ const CUSTOMER_ID = '33333333-3333-4333-8333-333333333333';
 const CAMPAIGN_ID = '11111111-1111-4111-8111-111111111111';
 
 const makeEvent = (input: {
-    method: 'GET' | 'POST';
+    method: string;
     token?: string;
     accept?: string;
+    acceptHeader?: 'accept' | 'Accept';
     body?: string;
     contentType?: string;
+    contentTypeHeader?: 'content-type' | 'Content-Type';
+    isBase64Encoded?: boolean;
 }): APIGatewayProxyEventV2 =>
     ({
         requestContext: { http: { method: input.method } },
         queryStringParameters: input.token ? { token: input.token } : undefined,
         headers: {
-            ...(input.accept ? { accept: input.accept } : {}),
-            ...(input.contentType ? { 'content-type': input.contentType } : {}),
+            ...(input.accept ? { [input.acceptHeader ?? 'accept']: input.accept } : {}),
+            ...(input.contentType
+                ? { [input.contentTypeHeader ?? 'content-type']: input.contentType }
+                : {}),
         },
         body: input.body,
-        isBase64Encoded: false,
+        isBase64Encoded: input.isBase64Encoded ?? false,
     }) as unknown as APIGatewayProxyEventV2;
 
 describe('unsubscribe-token utility', () => {
@@ -191,5 +197,166 @@ describe('Worker RFC 8058 email injection', () => {
 
         expect(mime).toContain(`List-Unsubscribe: <${url}>`);
         expect(mime).toContain('List-Unsubscribe-Post: List-Unsubscribe=One-Click');
+    });
+});
+describe('public-unsubscribe extraction, method and failure paths', () => {
+    const tokenFor = (): string =>
+        generateUnsubscribeToken(
+            { customerId: CUSTOMER_ID, campaignId: CAMPAIGN_ID },
+            SECRET,
+        );
+
+    const okDeps = (
+        overrides: Partial<UnsubscribeDependencies> = {},
+    ): UnsubscribeDependencies => ({
+        getSigningSecret: jest.fn(async () => SECRET),
+        suppressCustomer: jest.fn(async () => ({
+            found: true,
+            alreadyUnsubscribed: false,
+        })),
+        ...overrides,
+    });
+
+    it('reads the token from a plain form-encoded body', async () => {
+        const response = await handlePublicUnsubscribe(
+            makeEvent({
+                method: 'POST',
+                contentType: 'application/x-www-form-urlencoded',
+                body: `token=${encodeURIComponent(tokenFor())}`,
+            }),
+            okDeps(),
+        );
+
+        expect(response.statusCode).toBe(200);
+    });
+
+    it('decodes a base64-encoded form body and the capitalized Content-Type header', async () => {
+        const response = await handlePublicUnsubscribe(
+            makeEvent({
+                method: 'POST',
+                contentType: 'application/x-www-form-urlencoded',
+                contentTypeHeader: 'Content-Type',
+                body: Buffer.from(`token=${encodeURIComponent(tokenFor())}`).toString(
+                    'base64',
+                ),
+                isBase64Encoded: true,
+            }),
+            okDeps(),
+        );
+
+        expect(response.statusCode).toBe(200);
+    });
+
+    it('reads the token from a JSON body', async () => {
+        const response = await handlePublicUnsubscribe(
+            makeEvent({
+                method: 'POST',
+                contentType: 'application/json; charset=utf-8',
+                body: JSON.stringify({ token: tokenFor() }),
+            }),
+            okDeps(),
+        );
+
+        expect(response.statusCode).toBe(200);
+    });
+
+    it('rejects a JSON body whose token is not a string', async () => {
+        const response = await handlePublicUnsubscribe(
+            makeEvent({
+                method: 'POST',
+                contentType: 'application/json',
+                body: JSON.stringify({ token: 123 }),
+            }),
+            okDeps(),
+        );
+
+        expect(response.statusCode).toBe(400);
+    });
+
+    it('rejects an unreadable body with no content type', async () => {
+        const response = await handlePublicUnsubscribe(
+            makeEvent({ method: 'GET', body: 'token=unreadable' }),
+            okDeps(),
+        );
+
+        expect(response.statusCode).toBe(400);
+    });
+
+    it('returns 405 for methods other than GET and POST', async () => {
+        const response = await handlePublicUnsubscribe(
+            makeEvent({ method: 'PUT' }),
+            okDeps(),
+        );
+
+        expect(response.statusCode).toBe(405);
+        expect(response.body).toContain('Method not allowed');
+    });
+
+    it('renders the HTML error page for an invalid token when HTML is accepted', async () => {
+        const response = await handlePublicUnsubscribe(
+            makeEvent({
+                method: 'GET',
+                token: 'bad.signature',
+                accept: 'text/html,application/xhtml+xml',
+                acceptHeader: 'Accept',
+            }),
+            okDeps(),
+        );
+
+        expect(response.statusCode).toBe(401);
+        expect(response.headers?.['content-type']).toContain('text/html');
+        expect(response.body).toContain('Unsubscribe link invalid or expired');
+    });
+
+    it('returns 500 when persistence throws an Error', async () => {
+        const consoleError = jest.spyOn(console, 'error').mockImplementation(() => {});
+
+        const response = await handlePublicUnsubscribe(
+            makeEvent({ method: 'GET', token: tokenFor(), accept: 'application/json' }),
+            okDeps({
+                suppressCustomer: jest.fn(async () => {
+                    throw new Error('database down');
+                }),
+            }),
+        );
+
+        expect(response.statusCode).toBe(500);
+        expect(consoleError).toHaveBeenCalledWith('Public unsubscribe failed', {
+            error: 'database down',
+        });
+        consoleError.mockRestore();
+    });
+
+    it('returns 500 and stringifies a non-Error throw', async () => {
+        const consoleError = jest.spyOn(console, 'error').mockImplementation(() => {});
+
+        const response = await handlePublicUnsubscribe(
+            makeEvent({ method: 'POST', token: tokenFor(), accept: 'application/json' }),
+            okDeps({
+                suppressCustomer: jest.fn(async () => {
+                    throw 'boom';
+                }),
+            }),
+        );
+
+        expect(response.statusCode).toBe(500);
+        expect(consoleError).toHaveBeenCalledWith('Public unsubscribe failed', {
+            error: 'boom',
+        });
+        consoleError.mockRestore();
+    });
+
+    it('wires the Lambda entry point to the default dependencies', async () => {
+        process.env.UNSUBSCRIBE_SIGNING_SECRET = SECRET;
+        clearCachedUnsubscribeSecret();
+
+        const response = await lambdaHandler(
+            makeEvent({ method: 'GET', accept: 'application/json' }),
+        );
+
+        expect(response.statusCode).toBe(400);
+
+        delete process.env.UNSUBSCRIBE_SIGNING_SECRET;
+        clearCachedUnsubscribeSecret();
     });
 });

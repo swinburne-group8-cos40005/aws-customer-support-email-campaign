@@ -195,7 +195,7 @@ Resources:
       Runtime: nodejs24.x
       Handler: public-unsubscribe.handler
       MemorySize: 256
-      Timeout: 10
+      Timeout: 15
       Architectures: [arm64]
       Role: !GetAtt PublicUnsubscribeLambdaRole.Arn
       Code:

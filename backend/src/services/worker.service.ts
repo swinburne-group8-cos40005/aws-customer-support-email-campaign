@@ -5,14 +5,10 @@ import type {
     WorkerJobContext,
 } from '#repositories/worker.repository';
 import type { SendEmailInput, SendEmailOutput } from '#services/ses-sender';
-import { getUnsubscribeSigningSecret } from '#config/unsubscribe-secret';
-import { appendUnsubscribeFooter } from '#services/ses-sender';
-import {
-    buildUnsubscribeUrl,
-    generateUnsubscribeToken,
-} from '#utils/unsubscribe-token';
+
 import { z } from 'zod';
 
+import { getUnsubscribeSigningSecret } from '#config/unsubscribe-secret';
 import {
     findEmailLogById,
     findSuppressionReason,
@@ -23,8 +19,16 @@ import {
     recordEmailLogTransientAttempt,
     withEmailSendLock,
 } from '#repositories/worker.repository';
-import { isPermanentSesError, sendEmailViaSes } from '#services/ses-sender';
+import {
+    appendUnsubscribeFooter,
+    isPermanentSesError,
+    sendEmailViaSes,
+} from '#services/ses-sender';
 import { renderEmailTemplate } from '#utils/template-renderer';
+import {
+    buildUnsubscribeUrl,
+    generateUnsubscribeToken,
+} from '#utils/unsubscribe-token';
 
 const workerJobSchema = z.object({
     campaignId: z.string().uuid(),
@@ -87,8 +91,24 @@ export interface WorkerDependencies {
     ): Promise<void>;
     sendEmailViaSes(input: SendEmailInput): Promise<SendEmailOutput>;
     isPermanentSesError(error: unknown): boolean;
-    createUnsubscribeUrl(customerId: string, campaignId: string): Promise<string | undefined>;
+    createUnsubscribeUrl(
+        customerId: string,
+        campaignId: string,
+    ): Promise<string | undefined>;
 }
+
+export const createUnsubscribeUrl = async (
+    customerId: string,
+    campaignId: string,
+): Promise<string | undefined> => {
+    const publicBaseUrl = process.env.PUBLIC_API_BASE_URL?.trim();
+    if (!publicBaseUrl) {
+        return undefined;
+    }
+    const secret = await getUnsubscribeSigningSecret();
+    const token = generateUnsubscribeToken({ customerId, campaignId }, secret);
+    return buildUnsubscribeUrl(publicBaseUrl, token);
+};
 
 const _defaultDependencies: WorkerDependencies = {
     withEmailSendLock,
@@ -101,15 +121,7 @@ const _defaultDependencies: WorkerDependencies = {
     recordEmailLogTransientAttempt,
     sendEmailViaSes,
     isPermanentSesError,
-    createUnsubscribeUrl: async (customerId: string, campaignId: string) => {
-    const publicBaseUrl = process.env.PUBLIC_API_BASE_URL?.trim();
-    if (!publicBaseUrl) {
-        return undefined;
-    }
-    const secret = await getUnsubscribeSigningSecret();
-    const token = generateUnsubscribeToken({ customerId, campaignId }, secret);
-    return buildUnsubscribeUrl(publicBaseUrl, token);
-},
+    createUnsubscribeUrl,
 };
 
 const ALREADY_TERMINAL_SENT_STATUSES = new Set([
@@ -222,7 +234,6 @@ export const processWorkerJob = async (
             attributes: context.customer?.attributes ?? {},
         });
 
-
         // 5. Deliver through Amazon SES and persist outcome
         try {
             const unsubscribeUrl = await dependencies.createUnsubscribeUrl(
@@ -232,10 +243,10 @@ export const processWorkerJob = async (
 
             const finalBodies = unsubscribeUrl
                 ? appendUnsubscribeFooter({
-                    bodyText: rendered.bodyText,
-                    bodyHtml: rendered.bodyHtml,
-                    unsubscribeUrl,
-                })
+                      bodyText: rendered.bodyText,
+                      bodyHtml: rendered.bodyHtml,
+                      unsubscribeUrl,
+                  })
                 : { bodyText: rendered.bodyText, bodyHtml: rendered.bodyHtml };
 
             const { messageId } = await dependencies.sendEmailViaSes({

@@ -108,10 +108,11 @@ export const buildRawMimeMessage = (input: {
         headers.push('List-Unsubscribe-Post: List-Unsubscribe=One-Click');
     }
 
-    const hasText = input.bodyText !== null;
     const hasHtml = input.bodyHtml !== null;
+    const text = input.bodyText;
+    const html = input.bodyHtml;
 
-    if (hasText && hasHtml) {
+    if (text !== null && html !== null) {
         const boundary = `----=_Part_${Date.now()}_${Math.random().toString(36).slice(2)}`;
         headers.push(`Content-Type: multipart/alternative; boundary="${boundary}"`);
         return [
@@ -121,12 +122,12 @@ export const buildRawMimeMessage = (input: {
             'Content-Type: text/plain; charset=UTF-8',
             'Content-Transfer-Encoding: base64',
             '',
-            _wrapBase64(input.bodyText ?? ''),
+            _wrapBase64(text),
             `--${boundary}`,
             'Content-Type: text/html; charset=UTF-8',
             'Content-Transfer-Encoding: base64',
             '',
-            _wrapBase64(input.bodyHtml ?? ''),
+            _wrapBase64(html),
             `--${boundary}--`,
             '',
         ].join('\r\n');
@@ -135,7 +136,7 @@ export const buildRawMimeMessage = (input: {
     const contentType = hasHtml
         ? 'text/html; charset=UTF-8'
         : 'text/plain; charset=UTF-8';
-    const content = hasHtml ? (input.bodyHtml ?? '') : (input.bodyText ?? '');
+    const content = html ?? text ?? '';
 
     headers.push(`Content-Type: ${contentType}`);
     headers.push('Content-Transfer-Encoding: base64');

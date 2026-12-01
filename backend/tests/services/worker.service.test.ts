@@ -3,7 +3,9 @@ import type { DatabaseSession } from '#db/connection';
 import type { WorkerEmailLogRow } from '#repositories/worker.repository';
 import type { WorkerDependencies } from '#services/worker.service';
 
-import { processWorkerBatch, processWorkerJob } from '#services/worker.service';
+import { processWorkerBatch, processWorkerJob, createUnsubscribeUrl } from '#services/worker.service';
+import { clearCachedUnsubscribeSecret } from '#config/unsubscribe-secret';
+import { verifyUnsubscribeToken } from '#utils/unsubscribe-token';
 
 const CAMPAIGN_ID = '11111111-1111-4111-8111-111111111111';
 const EMAIL_LOG_ID = '22222222-2222-4222-8222-222222222222';
@@ -347,5 +349,56 @@ describe('worker.service guards', () => {
         expect(response.batchItemFailures).toEqual([{ itemIdentifier: 'sqs-bad' }]);
         expect(deps.withEmailSendLock).not.toHaveBeenCalled();
         consoleError.mockRestore();
+    });
+});
+
+describe('worker unsubscribe links', () => {
+    afterEach(() => {
+        delete process.env.PUBLIC_API_BASE_URL;
+        delete process.env.UNSUBSCRIBE_SIGNING_SECRET;
+        clearCachedUnsubscribeSecret();
+    });
+
+    it('appends the one-click footer and passes the URL to SES', async () => {
+        const unsubscribeUrl =
+            'https://api.example.com/v1/public/unsubscribe?token=signed-token';
+        const deps = buildDeps({
+            createUnsubscribeUrl: jest.fn(async () => unsubscribeUrl),
+        });
+
+        await processWorkerJob(baseJob, deps);
+
+        expect(deps.sendEmailViaSes).toHaveBeenCalledWith(
+            expect.objectContaining({
+                unsubscribeUrl,
+                bodyText: expect.stringContaining(
+                    'To unsubscribe from future campaign emails',
+                ),
+                bodyHtml: expect.stringContaining('Unsubscribe in one click'),
+            }),
+        );
+    });
+
+    it('returns undefined when PUBLIC_API_BASE_URL is not configured', async () => {
+        await expect(
+            createUnsubscribeUrl(CUSTOMER_ID, CAMPAIGN_ID),
+        ).resolves.toBeUndefined();
+    });
+
+    it('builds a signed URL that verifies against the configured secret', async () => {
+        const secret = 'test-signing-secret-1234567890';
+        process.env.PUBLIC_API_BASE_URL = 'https://api.example.com/';
+        process.env.UNSUBSCRIBE_SIGNING_SECRET = secret;
+
+        const url = await createUnsubscribeUrl(CUSTOMER_ID, CAMPAIGN_ID);
+
+        expect(url).toMatch(
+            /^https:\/\/api\.example\.com\/v1\/public\/unsubscribe\?token=/,
+        );
+        const token = new URL(url ?? '').searchParams.get('token') ?? '';
+        expect(verifyUnsubscribeToken(token, secret)).toMatchObject({
+            customerId: CUSTOMER_ID,
+            campaignId: CAMPAIGN_ID,
+        });
     });
 });

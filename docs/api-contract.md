@@ -335,3 +335,17 @@ Default thresholds (backend constants; the review levels of SES are 5 % bounce a
 ```
 * `statusHistory` is ordered oldest first. It is built from `audit_logs`, which records **human actions only** (`create`, `schedule`, `send`, `cancel`), so those entries carry the Cognito `sub` in `changedBy`. When the current status was reached by the system (dispatcher: `sending`, `completed`, `failed`), one final entry with `changedBy: null` is added, stamped with the campaign's last update. Intermediate system transitions (for example `scheduled → sending → completed`) are not stored anywhere, so only the latest one appears. A complete history would need a dedicated status-event table (out of scope for Sprint 2).
 * **Errors:** `404 RESOURCE_NOT_FOUND` when the campaign does not exist, `400` (standard validation error) when `{id}` is not a UUID, `503 DB_UNAVAILABLE` as in §1.4.
+
+### 2.7 Public One-Click Unsubscribe (`/public/unsubscribe`)
+
+#### `GET /public/unsubscribe?token=...` and `POST /public/unsubscribe?token=...`
+* **Purpose:** RFC 8058 one-click unsubscribe from a campaign email. **No JWT authorizer:** the signed token in the query string is the credential. The Worker adds `List-Unsubscribe` and `List-Unsubscribe-Post: List-Unsubscribe=One-Click` headers plus a visible footer to every campaign email.
+* **Token:** `base64url({customerId, campaignId, exp}).HMAC-SHA256(payload, signingKey)`. The signing key lives in Secrets Manager (`UNSUBSCRIBE_SECRET_ARN`) and never reaches the frontend. Tokens expire after 90 days; an expired link tells the customer to use the link from their most recent email.
+* **Request:** the token is read from `?token=`, a form-encoded `token=` body, or a JSON `{"token":"..."}` body. Email clients POST `List-Unsubscribe=One-Click` to the URL with the token already in the query string.
+* **Response `200 OK`:** idempotent. Repeat clicks return the same success; no customer identifier or email address is echoed.
+```json
+{ "status": "unsubscribed", "alreadyUnsubscribed": false }
+```
+Browser GETs that send `Accept: text/html` (and not `application/json`) receive a small HTML confirmation page instead.
+* **Persistence:** a first click inserts `email_suppressions(email_normalized, reason = 'customer_requested')` and an `audit_logs` row (`action = 'opt_out'`, `entity_type = 'customer_preference'`, `user_id = 'customer:public-unsubscribe'`) in the same transaction. A repeat click leaves both tables unchanged.
+* **Errors:** `400` malformed token or body, `401` invalid signature or expired token, `405` methods other than GET/POST, `500` unexpected persistence failure.

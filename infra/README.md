@@ -326,6 +326,8 @@ aws cloudformation deploy \
 
 `WorkerArtifactKey` is required: `backend/scripts/package.mjs` produces `worker.zip`, and the deploy fails at the template-parameter step if the key is missing. `backend/scripts/package.mjs` builds four bundles (`api.zip`, `dispatcher.zip`, `events.zip`, `worker.zip`); the release workflow publishes them together.
 
+The same stack creates the unsubscribe signing secret (`csep-unsubscribe-signing-secret-dev`) and the public `GET|POST /v1/public/unsubscribe` route with `AuthorizationType: NONE`. The Worker reads the secret through `UNSUBSCRIBE_SECRET_ARN` and embeds a 90-day signed link plus RFC 8058 `List-Unsubscribe` headers in every campaign email; see `docs/api-contract.md` §2.7. The public Lambda reuses `api.zip`, so no extra artifact key is needed.
+
 ### 7. csep-observability
 
 Deploy after `csep-api` and `csep-dispatcher` exist: the alarms read the API
