@@ -52,10 +52,10 @@ export SUBNET_IDS=$(aws ec2 describe-subnets \
 ## Deploy order
 
 ```
-csep-artifact  →  csep-cloudfront  →  csep-auth  →  csep-data  →  csep-vpc-endpoints  →  schema bootstrap  →  csep-dispatcher  →  csep-ses  →  csep-feedback  →  csep-api  →  csep-observability
+csep-artifact  →  csep-cloudfront  →  csep-auth  →  csep-data  →  csep-vpc-endpoints  →  schema bootstrap  →  csep-ses  →  csep-dispatcher  →  csep-api  →  csep-feedback  →  csep-observability
 ```
 
-`csep-ses` is deployed after `csep-dispatcher` and before `csep-feedback`/`csep-api`: the feedback stack subscribes to its events topic, and `csep-api` imports its configuration-set name for the Worker Lambda. `scripts/deploy-dev.sh` applies that order automatically and resolves `SNS_TOPIC_ARN` from the `csep-ses-EventsTopicArn` export when the variable is unset.
+`csep-ses` is created before `csep-dispatcher`, `csep-api` and `csep-feedback`: `csep-api` imports its configuration-set name for the Worker Lambda, and `csep-feedback` subscribes to its events topic. `scripts/deploy-dev.sh` applies that order automatically and resolves `SNS_TOPIC_ARN` from the `csep-ses-EventsTopicArn` export when the variable is unset. An explicit `SNS_TOPIC_ARN` override wins (the log warns when it disagrees with the export), so point it at the same topic when running against an account that already has `csep-ses`.
 
 ### 0. csep-artifact
 
@@ -257,7 +257,7 @@ queue values, and Scheduler values.
 
 ### 4b. csep-ses
 
-Deploy after `csep-dispatcher` and before `csep-feedback`. The template creates
+Deploy before `csep-feedback` and `csep-api`. The template creates
 the SES configuration set, the SNS topic that receives SES events, and a
 configuration-set event destination for `send`, `delivery`, `bounce`, and
 `complaint`. `csep-feedback` subscribes to the exported topic ARN; `csep-api`
