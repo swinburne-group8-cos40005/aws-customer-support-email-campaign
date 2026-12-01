@@ -114,6 +114,9 @@ jobs:
           set -euo pipefail
           # API_ID and SNS_TOPIC_ARN already exist in the dev account. Read them
           # from the stacks that own them instead of duplicating variables.
+          # The SES events topic is owned by csep-ses (its export is the source
+          # of truth); the feedback stack parameter is only a pre-csep-ses
+          # fallback, so a stale value there cannot trap event delivery.
           api_id=$(aws cloudformation describe-stacks --region "$AWS_REGION" \
             --stack-name csep-observability \
             --query "Stacks[0].Parameters[?ParameterKey=='ApiId'].ParameterValue | [0]" \
@@ -127,10 +130,16 @@ jobs:
             echo "::error::Could not resolve the csep-api id; deploy csep-api before csep-observability."
             exit 1
           fi
-          sns_topic=$(aws cloudformation describe-stacks --region "$AWS_REGION" \
-            --stack-name csep-feedback \
-            --query "Stacks[0].Parameters[?ParameterKey=='SnsTopicArn'].ParameterValue | [0]" \
+          sns_topic=$(aws cloudformation list-exports --region "$AWS_REGION" \
+            --query "Exports[?Name=='csep-ses-EventsTopicArn'].Value | [0]" \
             --output text 2>/dev/null || true)
+          if [ -z "$sns_topic" ] || [ "$sns_topic" = "None" ]; then
+            # Before csep-ses exists, the topic only lives on the feedback stack.
+            sns_topic=$(aws cloudformation describe-stacks --region "$AWS_REGION" \
+              --stack-name csep-feedback \
+              --query "Stacks[0].Parameters[?ParameterKey=='SnsTopicArn'].ParameterValue | [0]" \
+              --output text 2>/dev/null || true)
+          fi
           if [ "$sns_topic" = "None" ]; then
             sns_topic=""
           fi

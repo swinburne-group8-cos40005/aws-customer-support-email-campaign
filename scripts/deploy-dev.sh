@@ -239,21 +239,24 @@ if [ -f "${TEMPLATE_DIR}/ses.yaml" ]; then
     deploy_stack csep-ses \
         --parameter-overrides "EnvironmentName=${ENV_NAME}"
 
+    ses_topic=$(aws cloudformation list-exports \
+        --region "$REGION" \
+        --query "Exports[?Name=='csep-ses-EventsTopicArn'].Value | [0]" \
+        --output text)
+    if [ "$ses_topic" = "None" ]; then
+        ses_topic=""
+    fi
+
     if [ -z "${SNS_TOPIC_ARN:-}" ]; then
-        SNS_TOPIC_ARN=$(aws cloudformation list-exports \
-            --region "$REGION" \
-            --query "Exports[?Name=='csep-ses-EventsTopicArn'].Value | [0]" \
-            --output text)
-        if [ "$SNS_TOPIC_ARN" = "None" ]; then
-            SNS_TOPIC_ARN=""
-        fi
-        [ -n "$SNS_TOPIC_ARN" ] || true
+        SNS_TOPIC_ARN="$ses_topic"
         if [ -n "$SNS_TOPIC_ARN" ]; then
             echo "SNS_TOPIC_ARN resolved from csep-ses: ${SNS_TOPIC_ARN}"
         fi
+    elif [ -n "$ses_topic" ] && [ "$SNS_TOPIC_ARN" != "$ses_topic" ]; then
+        echo "WARNING: SNS_TOPIC_ARN=${SNS_TOPIC_ARN} differs from the csep-ses export ${ses_topic}; csep-feedback subscribes to the override."
     fi
 else
-    echo "── Skipping csep-ses (infra/ses.yaml lands with #100) ──"
+    echo "── Skipping csep-ses (infra/ses.yaml missing) ──"
 fi
 
 # 5. Dispatcher — the send queue, Scheduler and Dispatcher Lambda (#26).
