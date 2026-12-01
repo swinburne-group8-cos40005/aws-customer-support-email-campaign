@@ -72,7 +72,12 @@ const _createPool = (env: Env): Pool => {
             // ADR reviews so rotation cannot surprise a demo.
             ca: readFileSync(resolve(RDS_CA_BUNDLE_PATH), 'utf8'),
         },
-        connectionTimeoutMillis: 10_000,
+        // Must stay below the Lambda timeout (infra/api.yaml, 15 s): when the
+        // instance is stopped, the TCP connect hangs, and a timeout equal to
+        // the function timeout kills the invocation before pg can raise the
+        // error — the request then dies as a silent `Status: timeout` instead
+        // of the contract's 503 DB_UNAVAILABLE (error-mapping.ts).
+        connectionTimeoutMillis: 5_000,
     });
 };
 
