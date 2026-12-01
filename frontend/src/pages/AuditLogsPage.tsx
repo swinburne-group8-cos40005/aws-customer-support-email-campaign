@@ -214,7 +214,7 @@ export function AuditLogsPage() {
             <Icon name="refresh" size={15} /> Refresh
           </Button>
         }
-        description="Review immutable compliance audit records across campaigns, templates, segments, and customer preferences."
+        description="Review immutable compliance audit records across campaigns, templates, segments, customers, and customer preferences."
         eyebrow="Compliance"
         title="Audit Logs"
       />
@@ -250,6 +250,7 @@ export function AuditLogsPage() {
               <option value="campaign">Campaign</option>
               <option value="template">Template</option>
               <option value="segment">Segment</option>
+              <option value="customer">Customer</option>
               <option value="customer_preference">Customer preference</option>
             </select>
           </label>

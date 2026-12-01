@@ -6,5 +6,6 @@ export const navItems: Array<{ label: string; icon: IconName; view: AppView }> =
   { label: "Campaigns", icon: "campaign", view: "campaign" },
   { label: "Templates", icon: "layers", view: "templates" },
   { label: "Audience", icon: "audience", view: "audience" },
+  { label: "Customers", icon: "users", view: "customers" },
   { label: "Audit Logs", icon: "clock", view: "audit-logs" },
 ]
