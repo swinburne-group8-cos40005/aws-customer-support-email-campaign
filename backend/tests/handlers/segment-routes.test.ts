@@ -248,6 +248,16 @@ describe('segment CRUD and membership routes', () => {
         });
     });
 
+    test('PUT /v1/segments/{id} maps a service error', async () => {
+        updateSegmentMock.mockRejectedValueOnce(new NotFoundError('segment', SEGMENT_ID));
+        const res = await updateSegmentHandler(event('PUT', '/v1/segments/{id}', {
+            pathParameters: { id: SEGMENT_ID },
+            body: JSON.stringify({ name: 'Updated segment' }),
+        }));
+
+        expect(res.statusCode).toBe(404);
+    });
+
     test('DELETE /v1/segments/{id} returns 204', async () => {
         const res = await deleteSegmentHandler(event('DELETE', '/v1/segments/{id}', {
             pathParameters: { id: SEGMENT_ID },
@@ -255,6 +265,15 @@ describe('segment CRUD and membership routes', () => {
 
         expect(res.statusCode).toBe(204);
         expect(deleteSegmentMock).toHaveBeenCalledWith(SEGMENT_ID, 'usr-agent-1');
+    });
+
+    test('DELETE /v1/segments/{id} maps a service error', async () => {
+        deleteSegmentMock.mockRejectedValueOnce(new NotFoundError('segment', SEGMENT_ID));
+        const res = await deleteSegmentHandler(event('DELETE', '/v1/segments/{id}', {
+            pathParameters: { id: SEGMENT_ID },
+        }));
+
+        expect(res.statusCode).toBe(404);
     });
 
     test('GET /v1/segments/{id}/customers passes pagination and search', async () => {
@@ -270,6 +289,15 @@ describe('segment CRUD and membership routes', () => {
         });
     });
 
+    test('GET /v1/segments/{id}/customers maps a service error', async () => {
+        listSegmentMembersMock.mockRejectedValueOnce(new NotFoundError('segment', SEGMENT_ID));
+        const res = await listSegmentCustomersHandler(event('GET', '/v1/segments/{id}/customers', {
+            pathParameters: { id: SEGMENT_ID },
+        }));
+
+        expect(res.statusCode).toBe(404);
+    });
+
     test('POST /v1/segments/{id}/customers adds the supplied customers', async () => {
         const customerId = '22222222-2222-4222-8222-222222222222';
         const res = await addSegmentCustomersHandler(event('POST', '/v1/segments/{id}/customers', {
@@ -282,6 +310,16 @@ describe('segment CRUD and membership routes', () => {
         expect(parse(res)).toEqual({ addedCount: 1 });
     });
 
+    test('POST /v1/segments/{id}/customers maps a service error', async () => {
+        addSegmentCustomersMock.mockRejectedValueOnce(new NotFoundError('segment', SEGMENT_ID));
+        const res = await addSegmentCustomersHandler(event('POST', '/v1/segments/{id}/customers', {
+            pathParameters: { id: SEGMENT_ID },
+            body: JSON.stringify({ customerIds: ['22222222-2222-4222-8222-222222222222'] }),
+        }));
+
+        expect(res.statusCode).toBe(404);
+    });
+
     test('DELETE /v1/segments/{id}/customers/{customerId} returns 204', async () => {
         const customerId = '22222222-2222-4222-8222-222222222222';
         const res = await removeSegmentCustomerHandler(event(
@@ -292,5 +330,21 @@ describe('segment CRUD and membership routes', () => {
 
         expect(res.statusCode).toBe(204);
         expect(removeSegmentCustomerMock).toHaveBeenCalledWith(SEGMENT_ID, customerId, 'usr-agent-1');
+    });
+
+    test('DELETE /v1/segments/{id}/customers/{customerId} maps a service error', async () => {
+        removeSegmentCustomerMock.mockRejectedValueOnce(new NotFoundError('segment', SEGMENT_ID));
+        const res = await removeSegmentCustomerHandler(event(
+            'DELETE',
+            '/v1/segments/{id}/customers/{customerId}',
+            {
+                pathParameters: {
+                    id: SEGMENT_ID,
+                    customerId: '22222222-2222-4222-8222-222222222222',
+                },
+            },
+        ));
+
+        expect(res.statusCode).toBe(404);
     });
 });
