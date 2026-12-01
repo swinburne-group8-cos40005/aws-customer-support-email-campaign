@@ -13,6 +13,7 @@ Templates implement ADR-0004 (CloudFormation YAML, stacks named `csep-<concern>`
 | `vpc-endpoints.yaml` | `csep-vpc-endpoints` | PrivateLink Interface Endpoints (`scheduler`, `lambda`, `sqs`, `email`) for in-VPC Lambda egress | new (#103) |
 | `api.yaml` | `csep-api` | HTTP API, JWT authorizer, campaign Lambdas, scoped `rds-db:connect` role | merged (#5) |
 | `dispatcher.yaml` | `csep-dispatcher` | EventBridge Scheduler, Dispatcher Lambda, send SQS queue + DLQ | this PR (#26) |
+| `ses.yaml` | `csep-ses` | SES configuration set, SNS events topic, and send/delivery/bounce/complaint event destination | this PR (#54, #59) |
 | `feedback.yaml` | `csep-feedback` | Feedback SQS queue + DLQ subscribed to an external SNS topic, EventHandler Lambda | this PR (#26) |
 | `observability.yaml` | `csep-observability` | Log groups, metric filters, alarms, manager alerting and the campaign dashboard | merged (#27, #28) |
 | `github-oidc.yaml` | `csep-github-oidc` | GitHub Actions OIDC provider and the dev deploy role (account-level, one-time) | new (#117) |
@@ -29,7 +30,9 @@ The script deploys every stack it can provision in the order below, skips stacks
 | `VPC_ID` | yes | VPC hosting the database and Lambda ENIs |
 | `SUBNET_IDS` | yes | Comma-separated private subnets for `csep-data` and the Lambdas |
 | `FRONTEND_ORIGIN` | no | Defaults to the `FrontendOrigin` output of `csep-cloudfront`, which the script deploys first |
-| `WORKER_ARTIFACT_KEY` | when `api.yaml` declares it | `worker.zip`; required once the Worker Lambda lands (#100) |
+| `WORKER_ARTIFACT_KEY` | yes | `worker.zip`; the Worker Lambda bundle deployed by `csep-api` |
+| `SES_VERIFIED_DOMAIN` | no | Defaults to `emailsupport.id.vn`; must be a verified SES domain identity |
+| `SES_FROM_EMAIL` | no | Defaults to `noreply@emailsupport.id.vn`; must be verified under `SES_VERIFIED_DOMAIN` |
 | `SNS_TOPIC_ARN` | no | Defaults to the `csep-ses` event-topic export when that stack exists |
 
 Quick start from AWS CloudShell or a configured local CLI (CloudShell has no `VPC_ID`/`SUBNET_IDS` exported, so resolve them first; `FRONTEND_ORIGIN` can be left out because the script reads it from `csep-cloudfront`):
@@ -49,10 +52,10 @@ export SUBNET_IDS=$(aws ec2 describe-subnets \
 ## Deploy order
 
 ```
-csep-artifact  →  csep-cloudfront  →  csep-auth  →  csep-data  →  csep-vpc-endpoints  →  schema bootstrap  →  csep-dispatcher  →  csep-feedback  →  csep-api  →  csep-observability
+csep-artifact  →  csep-cloudfront  →  csep-auth  →  csep-data  →  csep-vpc-endpoints  →  schema bootstrap  →  csep-dispatcher  →  csep-ses  →  csep-feedback  →  csep-api  →  csep-observability
 ```
 
-`csep-ses` is inserted between `csep-vpc-endpoints` and `csep-dispatcher` once `infra/ses.yaml` lands with the Worker Lambda (#100); `csep-api` then imports its configuration-set export. `scripts/deploy-dev.sh` applies that order automatically and skips the stack while the template is absent.
+`csep-ses` is deployed after `csep-dispatcher` and before `csep-feedback`/`csep-api`: the feedback stack subscribes to its events topic, and `csep-api` imports its configuration-set name for the Worker Lambda. `scripts/deploy-dev.sh` applies that order automatically and resolves `SNS_TOPIC_ARN` from the `csep-ses-EventsTopicArn` export when the variable is unset.
 
 ### 0. csep-artifact
 
@@ -252,6 +255,27 @@ EventBridge Scheduler group and invocation role. Per-campaign schedules are crea
 is wired into the API; other stacks can import the exported Dispatcher ARN,
 queue values, and Scheduler values.
 
+### 4b. csep-ses
+
+Deploy after `csep-dispatcher` and before `csep-feedback`. The template creates
+the SES configuration set, the SNS topic that receives SES events, and a
+configuration-set event destination for `send`, `delivery`, `bounce`, and
+`complaint`. `csep-feedback` subscribes to the exported topic ARN; `csep-api`
+imports `csep-ses-ConfigurationSetName` for the Worker Lambda.
+
+```sh
+aws cloudformation deploy \
+  --stack-name csep-ses \
+  --template-file infra/ses.yaml \
+  --parameter-overrides EnvironmentName=dev
+```
+
+The stack does **not** create or verify the sending domain identity. Verify
+`emailsupport.id.vn` in SES (region `ap-southeast-2`) before sending real mail;
+tracked in #105. Until then the Worker's `ses:SendEmail` call fails with
+`MessageRejected`, which is classified as permanent and recorded on the email
+log rather than retried.
+
 ### 5. csep-feedback
 
 Deploy this stack after `csep-data` has been bootstrapped and the separate
@@ -290,12 +314,17 @@ aws cloudformation deploy \
   --parameter-overrides \
     EnvironmentName=dev \
     ArtifactKey=<key> \
+    WorkerArtifactKey=<worker-key> \
     SubnetIds=<subnet-a>,<subnet-b> \
     VpcId=<vpc-id> \
-    FrontendOrigin=https://<distribution-domain>
+    FrontendOrigin=https://<distribution-domain> \
+    SesVerifiedDomain=emailsupport.id.vn \
+    SesFromEmail=noreply@emailsupport.id.vn
 ```
 
-`csep-api` imports the Cognito client ID and issuer, the database endpoint, name, and username, the artifact bucket name, and the Dispatcher Lambda ARN. Deploy `csep-dispatcher` first; the API `/send` function invokes that ARN asynchronously. The API role's invoke permission is scoped to that function. Its `rds-db:connect` grant is scoped to the RDS Proxy resource ID and the exact database user `csep_app`; the Lambda has no Secrets Manager permission or database password.
+`csep-api` imports the Cognito client ID and issuer, the database endpoint, name, and username, the artifact bucket name, the Dispatcher Lambda ARN, and the `csep-ses` configuration-set name. Deploy `csep-dispatcher` and `csep-ses` first. The API `/send` function invokes the Dispatcher ARN asynchronously; the Worker Lambda (also in this stack) consumes the send queue, renders the template, and calls SES. Its `rds-db:connect` grant is scoped to the RDS Proxy resource ID and the exact database user `csep_app`; the Lambda has no Secrets Manager permission or database password.
+
+`WorkerArtifactKey` is required: `backend/scripts/package.mjs` produces `worker.zip`, and the deploy fails at the template-parameter step if the key is missing. `backend/scripts/package.mjs` builds four bundles (`api.zip`, `dispatcher.zip`, `events.zip`, `worker.zip`); the release workflow publishes them together.
 
 ### 7. csep-observability
 

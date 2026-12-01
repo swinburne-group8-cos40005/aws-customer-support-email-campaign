@@ -1,0 +1,70 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >
+  csep-ses stack (ADR-0004, ADR-0007). Provisions the SES Configuration Set,
+  SNS topic for delivery/bounce/complaint notifications, and the SES event
+  destination publishing to that topic.
+
+Parameters:
+  EnvironmentName:
+    Type: String
+    Default: dev
+    AllowedValues: [dev, staging, prod]
+
+Resources:
+  SesEventsTopic:
+    Type: AWS::SNS::Topic
+    Properties:
+      TopicName: !Sub csep-ses-events-${EnvironmentName}
+
+  SesConfigurationSet:
+    Type: AWS::SES::ConfigurationSet
+    Properties:
+      Name: !Sub csep-ses-config-${EnvironmentName}
+
+  SesEventsTopicPolicy:
+    Type: AWS::SNS::TopicPolicy
+    Properties:
+      Topics:
+        - !Ref SesEventsTopic
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: AllowSesPublishEvents
+            Effect: Allow
+            Principal:
+              Service: ses.amazonaws.com
+            Action: sns:Publish
+            Resource: !Ref SesEventsTopic
+            Condition:
+              StringEquals:
+                aws:SourceAccount: !Ref AWS::AccountId
+              ArnLike:
+                aws:SourceArn: !Sub "arn:${AWS::Partition}:ses:${AWS::Region}:${AWS::AccountId}:configuration-set/${SesConfigurationSet}"
+
+  SesEventDestination:
+    Type: AWS::SES::ConfigurationSetEventDestination
+    DependsOn: SesEventsTopicPolicy
+    Properties:
+      ConfigurationSetName: !Ref SesConfigurationSet
+      EventDestination:
+        Name: !Sub csep-ses-sns-${EnvironmentName}
+        Enabled: true
+        MatchingEventTypes:
+          - send
+          - delivery
+          - bounce
+          - complaint
+        SnsDestination:
+          TopicARN: !Ref SesEventsTopic
+
+Outputs:
+  EventsTopicArn:
+    Description: ARN of the SNS topic receiving SES send, delivery, bounce, and complaint events
+    Value: !Ref SesEventsTopic
+    Export:
+      Name: csep-ses-EventsTopicArn
+  ConfigurationSetName:
+    Description: Name of the SES Configuration Set attached to outgoing campaign emails
+    Value: !Ref SesConfigurationSet
+    Export:
+      Name: csep-ses-ConfigurationSetName
