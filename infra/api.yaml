@@ -139,7 +139,7 @@ Resources:
       Runtime: nodejs24.x
       Handler: !Ref Handler
       MemorySize: 256
-      Timeout: 10
+      Timeout: 15
       Architectures: [arm64]
       Role: !GetAtt ApiLambdaRole.Arn
       Code:
@@ -204,7 +204,7 @@ Resources:
       Runtime: nodejs24.x
       Handler: list-campaigns.handler
       MemorySize: 256
-      Timeout: 10
+      Timeout: 15
       Architectures: [arm64]
       Role: !GetAtt ApiLambdaRole.Arn
       Code:
@@ -266,7 +266,7 @@ Resources:
       Runtime: nodejs24.x
       Handler: get-campaign.handler
       MemorySize: 256
-      Timeout: 10
+      Timeout: 15
       Architectures: [arm64]
       Role: !GetAtt ApiLambdaRole.Arn
       Code:
@@ -328,7 +328,7 @@ Resources:
       Runtime: nodejs24.x
       Handler: update-campaign.handler
       MemorySize: 256
-      Timeout: 10
+      Timeout: 15
       Architectures: [arm64]
       Role: !GetAtt ApiLambdaRole.Arn
       Code:
@@ -390,7 +390,7 @@ Resources:
       Runtime: nodejs24.x
       Handler: delete-campaign.handler
       MemorySize: 256
-      Timeout: 10
+      Timeout: 15
       Architectures: [arm64]
       Role: !GetAtt ApiLambdaRole.Arn
       Code:
@@ -452,7 +452,7 @@ Resources:
       Runtime: nodejs24.x
       Handler: schedule-campaign.handler
       MemorySize: 256
-      Timeout: 10
+      Timeout: 15
       Architectures: [arm64]
       Role: !GetAtt ApiLambdaRole.Arn
       Code:
@@ -520,7 +520,7 @@ Resources:
       Runtime: nodejs24.x
       Handler: send-campaign.handler
       MemorySize: 256
-      Timeout: 10
+      Timeout: 15
       Architectures: [arm64]
       Role: !GetAtt ApiLambdaRole.Arn
       Code:
@@ -584,7 +584,7 @@ Resources:
       Runtime: nodejs24.x
       Handler: cancel-campaign.handler
       MemorySize: 256
-      Timeout: 10
+      Timeout: 15
       Architectures: [arm64]
       Role: !GetAtt ApiLambdaRole.Arn
       Code:
@@ -648,7 +648,7 @@ Resources:
       Runtime: nodejs24.x
       Handler: list-campaign-logs.handler
       MemorySize: 256
-      Timeout: 10
+      Timeout: 15
       Architectures: [arm64]
       Role: !GetAtt ApiLambdaRole.Arn
       Code:
@@ -710,7 +710,7 @@ Resources:
       Runtime: nodejs24.x
       Handler: list-templates.handler
       MemorySize: 256
-      Timeout: 10
+      Timeout: 15
       Architectures: [arm64]
       Role: !GetAtt ApiLambdaRole.Arn
       Code:
@@ -772,7 +772,7 @@ Resources:
       Runtime: nodejs24.x
       Handler: create-template.handler
       MemorySize: 256
-      Timeout: 10
+      Timeout: 15
       Architectures: [arm64]
       Role: !GetAtt ApiLambdaRole.Arn
       Code:
@@ -834,7 +834,7 @@ Resources:
       Runtime: nodejs24.x
       Handler: get-template.handler
       MemorySize: 256
-      Timeout: 10
+      Timeout: 15
       Architectures: [arm64]
       Role: !GetAtt ApiLambdaRole.Arn
       Code:
@@ -896,7 +896,7 @@ Resources:
       Runtime: nodejs24.x
       Handler: update-template.handler
       MemorySize: 256
-      Timeout: 10
+      Timeout: 15
       Architectures: [arm64]
       Role: !GetAtt ApiLambdaRole.Arn
       Code:
@@ -958,7 +958,7 @@ Resources:
       Runtime: nodejs24.x
       Handler: delete-template.handler
       MemorySize: 256
-      Timeout: 10
+      Timeout: 15
       Architectures: [arm64]
       Role: !GetAtt ApiLambdaRole.Arn
       Code:
@@ -1020,7 +1020,7 @@ Resources:
       Runtime: nodejs24.x
       Handler: list-segments.handler
       MemorySize: 256
-      Timeout: 10
+      Timeout: 15
       Architectures: [arm64]
       Role: !GetAtt ApiLambdaRole.Arn
       Code:
@@ -1082,7 +1082,7 @@ Resources:
       Runtime: nodejs24.x
       Handler: create-segment.handler
       MemorySize: 256
-      Timeout: 10
+      Timeout: 15
       Architectures: [arm64]
       Role: !GetAtt ApiLambdaRole.Arn
       Code:
@@ -1144,7 +1144,7 @@ Resources:
       Runtime: nodejs24.x
       Handler: preview-segment.handler
       MemorySize: 256
-      Timeout: 10
+      Timeout: 15
       Architectures: [arm64]
       Role: !GetAtt ApiLambdaRole.Arn
       Code:
@@ -1206,7 +1206,7 @@ Resources:
       Runtime: nodejs24.x
       Handler: get-customer-preferences.handler
       MemorySize: 256
-      Timeout: 10
+      Timeout: 15
       Architectures: [arm64]
       Role: !GetAtt ApiLambdaRole.Arn
       Code:
@@ -1268,7 +1268,7 @@ Resources:
       Runtime: nodejs24.x
       Handler: update-customer-preferences.handler
       MemorySize: 256
-      Timeout: 10
+      Timeout: 15
       Architectures: [arm64]
       Role: !GetAtt ApiLambdaRole.Arn
       Code:
@@ -1330,7 +1330,7 @@ Resources:
       Runtime: nodejs24.x
       Handler: list-audit-logs.handler
       MemorySize: 256
-      Timeout: 10
+      Timeout: 15
       Architectures: [arm64]
       Role: !GetAtt ApiLambdaRole.Arn
       Code:
@@ -1392,7 +1392,7 @@ Resources:
       Runtime: nodejs24.x
       Handler: get-stats-overview.handler
       MemorySize: 256
-      Timeout: 10
+      Timeout: 15
       Architectures: [arm64]
       Role: !GetAtt ApiLambdaRole.Arn
       Code:
@@ -1454,7 +1454,7 @@ Resources:
       Runtime: nodejs24.x
       Handler: get-campaign-stats.handler
       MemorySize: 256
-      Timeout: 10
+      Timeout: 15
       Architectures: [arm64]
       Role: !GetAtt ApiLambdaRole.Arn
       Code:
