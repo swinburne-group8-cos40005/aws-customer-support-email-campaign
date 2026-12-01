@@ -78,6 +78,37 @@ describe('mapErrorToResponse', () => {
         expect(parseError(result).code).toBe('DB_UNAVAILABLE');
     });
 
+    test('pg-pool socket timeout wrapper (with cause) maps to 503', () => {
+        // Observed live: pg-pool wraps the socket failure this way when the
+        // instance is stopped while the client is still connecting.
+        const err = new Error('Connection terminated due to connection timeout', {
+            cause: new Error('Connection terminated unexpectedly'),
+        });
+
+        const result = mapErrorToResponse(err);
+
+        expect(result.statusCode).toBe(503);
+        expect(parseError(result).code).toBe('DB_UNAVAILABLE');
+    });
+
+    test('connection dropped on an open socket maps to 503', () => {
+        const result = mapErrorToResponse(new Error('Connection terminated unexpectedly'));
+
+        expect(result.statusCode).toBe(503);
+    });
+
+    test('nested cause with a network code maps to 503', () => {
+        const err = new Error('query failed', { cause: errorWithCode('ECONNRESET') });
+
+        expect(mapErrorToResponse(err).statusCode).toBe(503);
+    });
+
+    test('nested non-availability cause stays 500', () => {
+        const err = new Error('query failed', { cause: errorWithCode('23505') });
+
+        expect(mapErrorToResponse(err).statusCode).toBe(500);
+    });
+
     test('non-availability database error stays 500', () => {
         // 23505 = unique_violation: a real fault in the query, not an outage.
         const result = mapErrorToResponse(errorWithCode('23505'));

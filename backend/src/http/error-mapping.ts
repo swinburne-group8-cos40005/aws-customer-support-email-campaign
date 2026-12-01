@@ -32,12 +32,16 @@ const DATABASE_UNAVAILABLE_CODES = new Set([
     '57P03',
 ]);
 
-const isDatabaseUnavailable = (err: unknown): boolean => {
-    if (typeof err !== 'object' || err === null) {
+const isDatabaseUnavailable = (err: unknown, depth = 0): boolean => {
+    if (typeof err !== 'object' || err === null || depth > 3) {
         return false;
     }
 
-    const { code, message } = err as { code?: unknown; message?: unknown };
+    const { code, message, cause } = err as {
+        code?: unknown;
+        message?: unknown;
+        cause?: unknown;
+    };
 
     if (typeof code === 'string') {
         if (DATABASE_UNAVAILABLE_CODES.has(code)) {
@@ -49,11 +53,23 @@ const isDatabaseUnavailable = (err: unknown): boolean => {
         }
     }
 
-    // pg's Pool raises this when a connect exceeds connectionTimeoutMillis.
-    return (
-        typeof message === 'string' &&
-        /timeout exceeded when trying to connect/i.test(message)
-    );
+    if (typeof message === 'string') {
+        // pg-pool: "timeout exceeded when trying to connect" when the wait
+        // for a slot times out; "Connection terminated due to connection
+        // timeout" when the client socket is still connecting (wraps the
+        // socket failure in `cause`). "Connection terminated unexpectedly"
+        // is the socket dropping an already-open connection, e.g. after the
+        // instance was stopped under a warm container.
+        if (
+            /timeout exceeded when trying to connect/i.test(message) ||
+            /connection terminated due to connection timeout/i.test(message) ||
+            /connection terminated unexpectedly/i.test(message)
+        ) {
+            return true;
+        }
+    }
+
+    return isDatabaseUnavailable(cause, depth + 1);
 };
 
 /**
