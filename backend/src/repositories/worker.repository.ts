@@ -123,7 +123,8 @@ export const loadWorkerJobContext = async (
                 t.body_html
          FROM campaigns c
          JOIN templates t ON t.template_id = $2
-         WHERE c.campaign_id = $1`,
+         WHERE c.campaign_id = $1
+           AND t.template_id = c.template_id`,
         [campaignId, templateId],
     );
     const row = campaignResult.rows[0];

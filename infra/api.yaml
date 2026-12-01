@@ -1603,8 +1603,6 @@ Resources:
             Fn::ImportValue: csep-data-DbName
           DB_USER:
             Fn::ImportValue: csep-data-DbUsername
-          SEND_QUEUE_URL:
-            Fn::ImportValue: csep-dispatcher-SendQueueUrl
           SES_FROM_EMAIL: !Ref SesFromEmail
           SES_CONFIGURATION_SET:
             Fn::ImportValue: csep-ses-ConfigurationSetName

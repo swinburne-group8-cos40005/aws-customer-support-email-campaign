@@ -18,6 +18,8 @@ const PERMANENT_SES_ERROR_NAMES = new Set([
     'InvalidParameterValue',
     'InvalidParameterValueException',
     'MailFromDomainNotVerifiedException',
+    'AccountSendingPausedException',
+    'ConfigurationSetDoesNotExistException',
 ]);
 
 let sesClient: SESClient | null = null;

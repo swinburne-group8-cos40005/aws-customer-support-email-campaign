@@ -20,6 +20,8 @@
 #   ENABLE_VPC_ENDPOINTS=false               skip csep-vpc-endpoints (#103)
 #   VPC_ENDPOINT_SUBNET_IDS=subnet-a,...     override subnets for Interface Endpoints
 #   WORKER_ARTIFACT_KEY=worker.zip           csep-api Worker Lambda bundle (#100)
+#   SES_VERIFIED_DOMAIN=emailsupport.id.vn   csep-api Worker sender domain (optional)
+#   SES_FROM_EMAIL=noreply@emailsupport.id.vn csep-api Worker sender address (optional)
 #
 # FRONTEND_ORIGIN is optional: when unset the script reads the FrontendOrigin
 # output of csep-cloudfront, which it deploys first. csep-ses and the Worker
@@ -282,6 +284,11 @@ if [ -n "${ARTIFACT_KEY:-}" ] && [ -n "${DISPATCHER_ARTIFACT_KEY:-}" ]; then
         API_PARAMS+=("WorkerArtifactKey=${WORKER_ARTIFACT_KEY}")
     elif [ -n "${WORKER_ARTIFACT_KEY:-}" ]; then
         echo "WORKER_ARTIFACT_KEY is set but ${API_TEMPLATE} has no WorkerArtifactKey parameter; ignoring it."
+    fi
+
+    if template_has_parameter "$API_TEMPLATE" "SesVerifiedDomain"; then
+        API_PARAMS+=("SesVerifiedDomain=${SES_VERIFIED_DOMAIN:-emailsupport.id.vn}")
+        API_PARAMS+=("SesFromEmail=${SES_FROM_EMAIL:-noreply@emailsupport.id.vn}")
     fi
 
     deploy_stack csep-api \
