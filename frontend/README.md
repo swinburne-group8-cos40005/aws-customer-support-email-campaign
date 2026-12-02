@@ -13,7 +13,21 @@ pnpm install        # or npm install / yarn
 pnpm dev            # http://localhost:5173
 pnpm build          # production build in dist/
 pnpm typecheck      # tsc --noEmit
+pnpm test           # Vitest, discovers src/**/*.test.{ts,tsx}
+pnpm test:coverage  # Vitest with the enforced coverage thresholds
+pnpm test:watch     # Vitest in watch mode
 ```
+
+## Testing
+
+Unit and component tests run on **Vitest** with **React Testing Library** and
+**jsdom**. Any file matching `src/**/*.test.{ts,tsx}` is discovered
+automatically, so new tests run locally and in CI without editing a script.
+
+`vitest.config.ts` owns the test environment, the `src/test/setup.ts` bootstrap
+(jest-dom matchers and RTL cleanup) and the coverage thresholds. Coverage is
+currently enforced for `src/utils/**/*.ts`; the scope grows as tests are added
+for hooks, the API client and components.
 
 ## CI and quality checks
 
@@ -23,17 +37,20 @@ job in `.github/workflows/ci.yml` on **Node.js 24** with **pnpm 10.34.3**
 
 - **Required gates (blocking):**
   - `pnpm install --frozen-lockfile` — verifies dependency reproducibility against `pnpm-lock.yaml`
-  - `pnpm run --if-present test` — executes Node unit tests when present in `package.json`
+  - `pnpm run test:coverage` — runs the Vitest suite and enforces coverage thresholds
   - `pnpm run typecheck` — runs `tsc --noEmit`
   - `pnpm run build` — runs `vite build`
 - **Advisory check (non-blocking warning):**
   - `pnpm exec oxfmt --check src` — surfaces formatting drift without blocking unrelated PRs
 
+The `frontend-ci` job uploads the `frontend/coverage` report as a workflow
+artifact so a failing threshold can be inspected without rerunning locally.
+
 Run the full check suite locally before pushing:
 
 ```bash
 pnpm install --frozen-lockfile
-pnpm run --if-present test
+pnpm run test:coverage
 pnpm run typecheck
 pnpm run build
 ```
