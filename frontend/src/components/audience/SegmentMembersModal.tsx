@@ -6,6 +6,13 @@ import { campaignApi, type ApiCustomer, type ApiSegment } from "@/lib/api"
 const PAGE_SIZE = 10
 type MemberTab = "members" | "add"
 
+/**
+ * Member management modal for an audience segment
+ * (`GET/POST /v1/segments/{id}/customers`, `DELETE .../{customerId}`).
+ *
+ * Two tabs share one pagination footer: the current members with a
+ * remove action, and the customer directory with an add action.
+ */
 export function SegmentMembersModal({
   segment,
   onClose,
@@ -47,7 +54,11 @@ export function SegmentMembersModal({
       })
       .catch((cause) => {
         if (!controller.signal.aborted) {
-          setError(cause instanceof Error ? cause.message : "Could not load segment members.")
+          setError(
+            cause instanceof Error
+              ? cause.message
+              : "Could not load segment members.",
+          )
         }
       })
       .finally(() => {
@@ -73,7 +84,11 @@ export function SegmentMembersModal({
       })
       .catch((cause) => {
         if (!controller.signal.aborted) {
-          setError(cause instanceof Error ? cause.message : "Could not load customers.")
+          setError(
+            cause instanceof Error
+              ? cause.message
+              : "Could not load customers.",
+          )
         }
       })
       .finally(() => {
@@ -87,11 +102,19 @@ export function SegmentMembersModal({
     setError("")
     setNotice("")
     try {
-      const result = await campaignApi.addSegmentCustomers(segment.segmentId, [customer.customerId])
-      setNotice(result.addedCount ? `${customer.email} added to this segment.` : `${customer.email} is already a member.`)
+      const result = await campaignApi.addSegmentCustomers(segment.segmentId, [
+        customer.customerId,
+      ])
+      setNotice(
+        result.addedCount
+          ? `${customer.email} added to this segment.`
+          : `${customer.email} is already a member.`,
+      )
       if (result.addedCount) setRefreshKey((current) => current + 1)
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Could not add this customer.")
+      setError(
+        cause instanceof Error ? cause.message : "Could not add this customer.",
+      )
     } finally {
       setWorkingId(null)
     }
@@ -102,11 +125,18 @@ export function SegmentMembersModal({
     setError("")
     setNotice("")
     try {
-      await campaignApi.removeSegmentCustomer(segment.segmentId, customer.customerId)
+      await campaignApi.removeSegmentCustomer(
+        segment.segmentId,
+        customer.customerId,
+      )
       setNotice(`${customer.email} removed from this segment.`)
       setRefreshKey((current) => current + 1)
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Could not remove this customer.")
+      setError(
+        cause instanceof Error
+          ? cause.message
+          : "Could not remove this customer.",
+      )
     } finally {
       setWorkingId(null)
     }
@@ -132,12 +162,22 @@ export function SegmentMembersModal({
       >
         <header className="flex items-start justify-between gap-4 border-b border-[#ECEAEF] p-5">
           <div className="min-w-0">
-            <h2 className="text-lg font-semibold text-[#302D37]" id="segment-members-title">
+            <h2
+              className="text-lg font-semibold text-[#302D37]"
+              id="segment-members-title"
+            >
               Manage customers
             </h2>
-            <p className="mt-1 truncate text-xs text-[#625E6B]">{segment.name}</p>
+            <p className="mt-1 truncate text-xs text-[#625E6B]">
+              {segment.name}
+            </p>
           </div>
-          <button aria-label="Close dialog" className="rounded-lg p-1.5 text-[#625E6B] hover:bg-[#F0EFF2]" onClick={onClose} type="button">
+          <button
+            aria-label="Close dialog"
+            className="rounded-lg p-1.5 text-[#625E6B] hover:bg-[#F0EFF2]"
+            onClick={onClose}
+            type="button"
+          >
             <Icon name="x" size={16} />
           </button>
         </header>
@@ -146,24 +186,34 @@ export function SegmentMembersModal({
           {(["members", "add"] as const).map((value) => (
             <button
               aria-current={tab === value ? "page" : undefined}
-              className={`border-b-2 py-3 text-xs font-semibold ${tab === value ? "border-[#DC2626] text-[#B91C1C]" : "border-transparent text-[#625E6B]"}`}
+              className={`border-b-2 py-3 text-xs font-semibold ${
+                tab === value
+                  ? "border-[#DC2626] text-[#B91C1C]"
+                  : "border-transparent text-[#625E6B]"
+              }`}
               key={value}
               onClick={() => setTab(value)}
               type="button"
             >
-              {value === "members" ? `Members (${memberTotal})` : "Add customers"}
+              {value === "members"
+                ? `Members (${memberTotal})`
+                : "Add customers"}
             </button>
           ))}
         </div>
 
         <div className="min-h-0 flex-1 overflow-y-auto p-5">
           <label className="relative block max-w-sm">
-            <span className="sr-only">Search {tab === "members" ? "members" : "customers"}</span>
+            <span className="sr-only">
+              Search {tab === "members" ? "members" : "customers"}
+            </span>
             <span className="absolute left-3 top-1/2 -translate-y-1/2 text-[#625E6B]">
               <Icon name="search" size={15} />
             </span>
             <input
-              aria-label={`Search ${tab === "members" ? "members" : "customers"}`}
+              aria-label={`Search ${
+                tab === "members" ? "members" : "customers"
+              }`}
               className="field pl-9"
               onChange={(event) => {
                 if (tab === "members") {
@@ -180,26 +230,40 @@ export function SegmentMembersModal({
           </label>
 
           {(error || notice) && (
-            <p className={`mt-3 text-xs ${error ? "text-[#B91C1C]" : "text-[#247A4D]"}`} role={error ? "alert" : "status"}>
+            <p
+              className={`mt-3 text-xs ${
+                error ? "text-[#B91C1C]" : "text-[#247A4D]"
+              }`}
+              role={error ? "alert" : "status"}
+            >
               {error || notice}
             </p>
           )}
 
           {loading ? (
-            <p className="py-8 text-center text-sm text-[#625E6B]">Loading customers…</p>
+            <p className="py-8 text-center text-sm text-[#625E6B]">
+              Loading customers…
+            </p>
           ) : (tab === "members" ? members : customers).length === 0 ? (
             <p className="py-8 text-center text-sm text-[#625E6B]">
-              {tab === "members" ? "No customers in this segment yet." : "No customers match this search."}
+              {tab === "members"
+                ? "No customers in this segment yet."
+                : "No customers match this search."}
             </p>
           ) : (
             <ul className="mt-3 divide-y divide-[#ECEAEF]">
               {(tab === "members" ? members : customers).map((customer) => (
-                <li className="flex items-center justify-between gap-3 py-3" key={customer.customerId}>
+                <li
+                  className="flex items-center justify-between gap-3 py-3"
+                  key={customer.customerId}
+                >
                   <div className="min-w-0">
                     <p className="truncate text-xs font-semibold text-[#373440]">
                       {customer.firstName || customer.email}
                     </p>
-                    <p className="truncate text-[11px] text-[#625E6B]">{customer.email}</p>
+                    <p className="truncate text-[11px] text-[#625E6B]">
+                      {customer.email}
+                    </p>
                   </div>
                   {tab === "members" ? (
                     <button
@@ -229,7 +293,10 @@ export function SegmentMembersModal({
         </div>
 
         <footer className="flex items-center justify-between border-t border-[#ECEAEF] px-5 py-3 text-xs text-[#625E6B]">
-          <span>{totalItems.toLocaleString()} {totalItems === 1 ? "customer" : "customers"}</span>
+          <span>
+            {totalItems.toLocaleString()}{" "}
+            {totalItems === 1 ? "customer" : "customers"}
+          </span>
           <div className="flex items-center gap-2">
             <Button
               aria-label="Previous page"
@@ -240,7 +307,9 @@ export function SegmentMembersModal({
             >
               <Icon name="arrow-left" size={15} />
             </Button>
-            <span>{totalPages ? `${currentPage} / ${totalPages}` : "0 / 0"}</span>
+            <span>
+              {totalPages ? `${currentPage} / ${totalPages}` : "0 / 0"}
+            </span>
             <Button
               aria-label="Next page"
               className="size-8 px-0"

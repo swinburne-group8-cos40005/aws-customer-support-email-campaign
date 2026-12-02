@@ -269,15 +269,23 @@ describe('deleteSegment', () => {
     });
 });
 
-describe('segment membership', () => {
-    test('lists members with the customer pagination shape', async () => {
+describe('listSegmentMembers', () => {
+    test('applies the offset and maps members with the customer pagination shape', async () => {
         await expect(listSegmentMembers(SEGMENT_ID, {
             search: 'member',
-            page: 1,
+            page: 2,
             limit: 20,
         })).resolves.toMatchObject({
-            data: [{ customerId: '22222222-2222-4222-8222-222222222222', email: 'member@example.com' }],
-            pagination: { currentPage: 1, totalPages: 1, totalItems: 1 },
+            data: [{
+                customerId: '22222222-2222-4222-8222-222222222222',
+                email: 'member@example.com',
+            }],
+            pagination: { currentPage: 2, totalPages: 1, totalItems: 1 },
+        });
+        expect(listSegmentMemberRowsMock).toHaveBeenCalledWith(SEGMENT_ID, {
+            search: 'member',
+            limit: 20,
+            offset: 20,
         });
     });
 
@@ -288,7 +296,9 @@ describe('segment membership', () => {
             .rejects.toMatchObject({ statusCode: 404, code: 'RESOURCE_NOT_FOUND' });
         expect(listSegmentMemberRowsMock).not.toHaveBeenCalled();
     });
+});
 
+describe('addSegmentCustomers', () => {
     test('adds members idempotently and audits actual additions', async () => {
         const customerId = '22222222-2222-4222-8222-222222222222';
         await expect(addSegmentCustomers(SEGMENT_ID, [customerId], USER_ID)).resolves.toEqual({
@@ -311,8 +321,11 @@ describe('segment membership', () => {
     test('404s for an unknown segment before looking up customers', async () => {
         findSegmentRowForUpdateMock.mockResolvedValueOnce(null);
 
-        await expect(addSegmentCustomers(SEGMENT_ID, ['22222222-2222-4222-8222-222222222222'], USER_ID))
-            .rejects.toMatchObject({ statusCode: 404, code: 'RESOURCE_NOT_FOUND' });
+        await expect(addSegmentCustomers(
+            SEGMENT_ID,
+            ['22222222-2222-4222-8222-222222222222'],
+            USER_ID,
+        )).rejects.toMatchObject({ statusCode: 404, code: 'RESOURCE_NOT_FOUND' });
         expect(findCustomerIdsMock).not.toHaveBeenCalled();
     });
 
@@ -324,7 +337,9 @@ describe('segment membership', () => {
             .rejects.toMatchObject({ statusCode: 404, code: 'RESOURCE_NOT_FOUND' });
         expect(addCustomersToSegmentMock).not.toHaveBeenCalled();
     });
+});
 
+describe('removeSegmentCustomer', () => {
     test('removes membership and audits the change', async () => {
         const customerId = '22222222-2222-4222-8222-222222222222';
         await expect(removeSegmentCustomer(SEGMENT_ID, customerId, USER_ID)).resolves.toBe(true);

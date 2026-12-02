@@ -1,14 +1,19 @@
-import type { CreateSegmentInput, SegmentRow, UpdateSegmentInput } from '#repositories/segment.repository';
+import type {
+    CreateSegmentInput,
+    SegmentRow,
+    UpdateSegmentInput,
+} from '#repositories/segment.repository';
+import type { ListSegmentMembersQuery } from '#schemas/segment.schema';
 
 import { runInTransaction } from '#db/connection';
 
 import { insertAuditRecord } from '#repositories/audit-log.repository';
 
 import {
-    countSegmentRecipients,
-    countSegmentSuppressedRecipients,
     addCustomersToSegment as addCustomersToSegmentRows,
     countCampaignsUsingSegment,
+    countSegmentRecipients,
+    countSegmentSuppressedRecipients,
     deleteSegmentRow,
     findCustomerIds,
     findSegmentRowById,
@@ -16,6 +21,7 @@ import {
     insertSegmentRow,
     listSegmentMemberRows,
     listSegmentRows,
+    mapSegmentMemberRowToResponse,
     mapSegmentRowToResponse,
     removeCustomerFromSegment,
     updateSegmentRow,
@@ -26,11 +32,30 @@ import { ConflictError, NotFoundError } from '#utils/errors';
 
 
 
+/**
+ * The audit snapshot recorded before/after every segment mutation
+ * (docs/audit-log-strategy.md §4).
+ *
+ * @param row - Segment row before or after the mutation.
+ *
+ * @returns The snapshot stored in audit_logs.changes.
+ *
+ * @example
+ * const snapshot = _toSegmentAuditSnapshot(row)
+ * console.log(snapshot.name) // Output: 'Gold Customers in Hanoi'
+ */
+const _toSegmentAuditSnapshot = (row: SegmentRow) => ({
+    name: row.name,
+    description: row.description,
+    rules: row.rules,
+});
+
 /** POST /segments command: the validated rules plus the caller's identity. */
 export interface CreateSegmentCommand extends CreateSegmentInput {
     userId: string;
 }
 
+/** PUT /segments/{id} command: the patch plus who is applying it. */
 export interface UpdateSegmentCommand extends UpdateSegmentInput {
     segmentId: string;
     userId: string;
@@ -39,6 +64,16 @@ export interface UpdateSegmentCommand extends UpdateSegmentInput {
 /** GET /segments envelope — docs/api-contract.md §2.3. */
 export interface SegmentListResult {
     data: ReturnType<typeof mapSegmentRowToResponse>[];
+}
+
+/** GET /segments/{id}/customers envelope — docs/api-contract.md §2.3. */
+export interface SegmentMemberListResult {
+    data: ReturnType<typeof mapSegmentMemberRowToResponse>[];
+    pagination: {
+        currentPage: number;
+        totalPages: number;
+        totalItems: number;
+    };
 }
 
 /** POST /segments/{id}/preview body — docs/api-contract.md §2.3. */
@@ -97,11 +132,7 @@ export const createSegment = async (command: CreateSegmentCommand): Promise<Segm
             entityId: row.segment_id,
             changes: {
                 before: null,
-                after: {
-                    name: row.name,
-                    description: row.description,
-                    rules: row.rules,
-                },
+                after: _toSegmentAuditSnapshot(row),
             },
         });
 
@@ -109,23 +140,41 @@ export const createSegment = async (command: CreateSegmentCommand): Promise<Segm
     });
 };
 
-const _toSegmentAuditSnapshot = (row: SegmentRow) => ({
-    name: row.name,
-    description: row.description,
-    rules: row.rules,
-});
-
+/**
+ * Applies a partial update to a segment, recording an `update` audit
+ * row in the same transaction.
+ *
+ * @param command - Segment id, the partial patch, and the caller's identity.
+ *
+ * @returns The updated segment row.
+ *
+ * @throws NotFoundError When the segment does not exist.
+ *
+ * @example
+ * const row = await updateSegment({
+ *     segmentId: '11111111-1111-4000-8000-000000000001',
+ *     name: 'Gold Customers in Hanoi',
+ *     userId: '9f1c2a34-56b7-4c8d-9e0f-1a2b3c4d5e6f',
+ * })
+ * console.log(row.name) // Output: 'Gold Customers in Hanoi'
+ */
 export const updateSegment = async (command: UpdateSegmentCommand): Promise<SegmentRow> => {
     return runInTransaction(async (tx) => {
         const existing = await findSegmentRowForUpdate(tx, command.segmentId);
-        if (!existing) throw new NotFoundError('segment', command.segmentId);
+        if (!existing) {
+            throw new NotFoundError('segment', command.segmentId);
+        }
 
         const updated = await updateSegmentRow(tx, command.segmentId, {
             name: command.name,
             description: command.description,
             rules: command.rules,
         });
-        if (!updated) throw new Error('segment UPDATE after row lock produced no row');
+
+        // The row is locked, so a null result here is a driver defect.
+        if (!updated) {
+            throw new Error('segment UPDATE after row lock produced no row');
+        }
 
         await insertAuditRecord(tx, {
             userId: command.userId,
@@ -142,10 +191,30 @@ export const updateSegment = async (command: UpdateSegmentCommand): Promise<Segm
     });
 };
 
-export const deleteSegment = async (segmentId: string, userId: string): Promise<void> => {
+/**
+ * Deletes a segment and records a `delete` audit row in the same
+ * transaction. Campaigns still referencing the segment block the delete
+ * (409) so a campaign never loses its audience silently.
+ *
+ * @param segmentId - Segment UUID from the path.
+ * @param userId - Caller identity for the `delete` audit row.
+ *
+ * @throws NotFoundError When the segment does not exist.
+ * @throws ConflictError When a campaign still references the segment.
+ *
+ * @example
+ * await deleteSegment('11111111-1111-4000-8000-000000000001', '9f1c2a34-56b7-4c8d-9e0f-1a2b3c4d5e6f')
+ * console.log('deleted') // Output: 'deleted' — 204
+ */
+export const deleteSegment = async (
+    segmentId: string,
+    userId: string,
+): Promise<void> => {
     await runInTransaction(async (tx) => {
         const existing = await findSegmentRowForUpdate(tx, segmentId);
-        if (!existing) throw new NotFoundError('segment', segmentId);
+        if (!existing) {
+            throw new NotFoundError('segment', segmentId);
+        }
 
         const usageCount = await countCampaignsUsingSegment(tx, segmentId);
         if (usageCount > 0) {
@@ -156,34 +225,55 @@ export const deleteSegment = async (segmentId: string, userId: string): Promise<
         }
 
         const deleted = await deleteSegmentRow(tx, segmentId);
-        if (!deleted) throw new Error('segment DELETE after row lock deleted no row');
+        if (!deleted) {
+            throw new Error('segment DELETE after row lock deleted no row');
+        }
 
         await insertAuditRecord(tx, {
             userId,
             action: 'delete',
             entityType: 'segment',
             entityId: segmentId,
-            changes: { before: _toSegmentAuditSnapshot(existing), after: null },
+            changes: {
+                before: _toSegmentAuditSnapshot(existing),
+                after: null,
+            },
         });
     });
 };
 
+/**
+ * Lists one page of a segment's members (docs/api-contract.md §2.3),
+ * using the same pagination envelope as GET /customers.
+ *
+ * @param segmentId - Segment whose members to list.
+ * @param query - Validated search text plus 1-based page and limit.
+ *
+ * @returns The page's customers and the pagination summary.
+ *
+ * @throws NotFoundError When the segment does not exist.
+ *
+ * @example
+ * const result = await listSegmentMembers(segmentId, { search: '', page: 1, limit: 20 })
+ * console.log(result.pagination.totalItems) // Output: 42
+ */
 export const listSegmentMembers = async (
     segmentId: string,
-    query: { search: string; page: number; limit: number },
-) => {
+    query: ListSegmentMembersQuery,
+): Promise<SegmentMemberListResult> => {
     const segment = await findSegmentRowById(segmentId);
-    if (!segment) throw new NotFoundError('segment', segmentId);
+    if (!segment) {
+        throw new NotFoundError('segment', segmentId);
+    }
 
-    const result = await listSegmentMemberRows(segmentId, query.search, query.page, query.limit);
+    const result = await listSegmentMemberRows(segmentId, {
+        search: query.search,
+        limit: query.limit,
+        offset: (query.page - 1) * query.limit,
+    });
+
     return {
-        data: result.rows.map((row) => ({
-            customerId: row.customer_id,
-            email: row.email,
-            firstName: row.first_name,
-            attributes: row.attributes,
-            createdAt: row.created_at,
-        })),
+        data: result.rows.map(mapSegmentMemberRowToResponse),
         pagination: {
             currentPage: query.page,
             totalPages: Math.ceil(result.totalItems / query.limit),
@@ -192,6 +282,23 @@ export const listSegmentMembers = async (
     };
 };
 
+/**
+ * Adds existing customers to a segment and records the `update` audit
+ * row in the same transaction. Existing memberships are ignored, so the
+ * endpoint is idempotent and `addedCount` only counts new rows.
+ *
+ * @param segmentId - Segment to add the customers to.
+ * @param customerIds - 1-100 unique customer UUIDs.
+ * @param userId - Caller identity for the `update` audit row.
+ *
+ * @returns How many memberships were actually created.
+ *
+ * @throws NotFoundError When the segment or any customer does not exist.
+ *
+ * @example
+ * const result = await addSegmentCustomers(segmentId, [customerId], userId)
+ * console.log(result.addedCount) // Output: 1
+ */
 export const addSegmentCustomers = async (
     segmentId: string,
     customerIds: string[],
@@ -199,7 +306,9 @@ export const addSegmentCustomers = async (
 ): Promise<{ addedCount: number }> => {
     return runInTransaction(async (tx) => {
         const segment = await findSegmentRowForUpdate(tx, segmentId);
-        if (!segment) throw new NotFoundError('segment', segmentId);
+        if (!segment) {
+            throw new NotFoundError('segment', segmentId);
+        }
 
         const foundCustomerIds = await findCustomerIds(tx, customerIds);
         if (foundCustomerIds.length !== customerIds.length) {
@@ -223,6 +332,22 @@ export const addSegmentCustomers = async (
     });
 };
 
+/**
+ * Removes one customer from a segment and records the `update` audit
+ * row in the same transaction. The customer row itself is untouched.
+ *
+ * @param segmentId - Segment to remove the customer from.
+ * @param customerId - Customer UUID from the path.
+ * @param userId - Caller identity for the `update` audit row.
+ *
+ * @returns True when a membership was removed, false when there was none.
+ *
+ * @throws NotFoundError When the segment does not exist.
+ *
+ * @example
+ * const removed = await removeSegmentCustomer(segmentId, customerId, userId)
+ * console.log(removed) // Output: true
+ */
 export const removeSegmentCustomer = async (
     segmentId: string,
     customerId: string,
@@ -230,7 +355,9 @@ export const removeSegmentCustomer = async (
 ): Promise<boolean> => {
     return runInTransaction(async (tx) => {
         const segment = await findSegmentRowForUpdate(tx, segmentId);
-        if (!segment) throw new NotFoundError('segment', segmentId);
+        if (!segment) {
+            throw new NotFoundError('segment', segmentId);
+        }
 
         const removed = await removeCustomerFromSegment(tx, segmentId, customerId);
         if (removed) {
@@ -242,6 +369,7 @@ export const removeSegmentCustomer = async (
                 changes: { removedCustomerId: customerId },
             });
         }
+
         return removed;
     });
 };

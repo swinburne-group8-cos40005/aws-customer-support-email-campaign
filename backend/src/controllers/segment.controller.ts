@@ -10,8 +10,8 @@ import {
 } from '#schemas/segment.schema';
 
 import {
-    createSegment,
     addSegmentCustomers,
+    createSegment,
     deleteSegment,
     listSegmentMembers,
     listSegments,
@@ -76,53 +76,147 @@ export const handleCreateSegmentRequest = async (
     return buildSuccessResponse(201, mapSegmentRowToResponse(row));
 };
 
+/**
+ * PUT /v1/segments/{id} — docs/api-contract.md §2.3. Partial update:
+ * omitted fields keep their stored value.
+ *
+ * @param event - HTTP API v2 event with the id and the partial body.
+ * @param state - Authenticated state supplying the audit user id.
+ *
+ * @returns 200 with the updated segment.
+ *
+ * @throws ValidationError When the id or body fails validation (empty patch included).
+ * @throws NotFoundError When the segment does not exist.
+ *
+ * @example
+ * const response = await handleUpdateSegmentRequest(event, state)
+ * console.log(JSON.parse(response.body).name) // Output: 'Gold Customers in Hanoi'
+ */
 export const handleUpdateSegmentRequest = async (
     event: ApiEvent,
     state: AuthenticatedState,
 ): Promise<APIGatewayProxyResult> => {
     const segmentId = parseUuidPathParameter(event.pathParameters?.id, 'id');
     const body = parseJsonBody(event.body, updateSegmentSchema);
-    const row = await updateSegment({ segmentId, ...body, userId: state.userId });
+
+    const row = await updateSegment({
+        segmentId,
+        ...body,
+        userId: state.userId,
+    });
+
     return buildSuccessResponse(200, mapSegmentRowToResponse(row));
 };
 
+/**
+ * DELETE /v1/segments/{id} — docs/api-contract.md §2.3. A segment still
+ * referenced by a campaign answers 409 instead of orphaning it.
+ *
+ * @param event - HTTP API v2 event with the segment id in pathParameters.
+ * @param state - Authenticated state supplying the audit user id.
+ *
+ * @returns 204 with an empty body.
+ *
+ * @throws ValidationError When the path id is not a UUID.
+ * @throws NotFoundError When the segment does not exist.
+ * @throws ConflictError When a campaign still references the segment.
+ *
+ * @example
+ * const response = await handleDeleteSegmentRequest(event, state)
+ * console.log(response.statusCode, response.body) // Output: 204 ''
+ */
 export const handleDeleteSegmentRequest = async (
     event: ApiEvent,
     state: AuthenticatedState,
 ): Promise<APIGatewayProxyResult> => {
     const segmentId = parseUuidPathParameter(event.pathParameters?.id, 'id');
+
     await deleteSegment(segmentId, state.userId);
+
     return buildNoContentResponse();
 };
 
+/**
+ * GET /v1/segments/{id}/customers — docs/api-contract.md §2.3. Lists the
+ * segment's members with the same pagination envelope as GET /customers.
+ *
+ * @param event - HTTP API v2 event with the id and optional search/page/limit.
+ * @param _state - Authenticated state; reads still require a valid token.
+ *
+ * @returns 200 with `{ data, pagination }`.
+ *
+ * @throws ValidationError When the path id or a query parameter fails its rule.
+ * @throws NotFoundError When the segment does not exist.
+ *
+ * @example
+ * const response = await handleListSegmentMembersRequest(event, state)
+ * console.log(JSON.parse(response.body).pagination.totalItems) // Output: 42
+ */
 export const handleListSegmentMembersRequest = async (
     event: ApiEvent,
     _state: AuthenticatedState,
 ): Promise<APIGatewayProxyResult> => {
     const segmentId = parseUuidPathParameter(event.pathParameters?.id, 'id');
     const query = parseQueryParameters(event.queryStringParameters, listSegmentMembersQuerySchema);
-    return buildSuccessResponse(200, await listSegmentMembers(segmentId, query));
+
+    const result = await listSegmentMembers(segmentId, query);
+
+    return buildSuccessResponse(200, result);
 };
 
+/**
+ * POST /v1/segments/{id}/customers — docs/api-contract.md §2.3. Adds
+ * existing customers to a segment without requiring attribute rules.
+ *
+ * @param event - HTTP API v2 event with the id and `{ customerIds }`.
+ * @param state - Authenticated state supplying the audit user id.
+ *
+ * @returns 200 with `{ addedCount }`; existing memberships are ignored.
+ *
+ * @throws ValidationError When the id or customerIds fail validation.
+ * @throws NotFoundError When the segment or one of the customers does not exist.
+ *
+ * @example
+ * const response = await handleAddSegmentCustomersRequest(event, state)
+ * console.log(JSON.parse(response.body).addedCount) // Output: 2
+ */
 export const handleAddSegmentCustomersRequest = async (
     event: ApiEvent,
     state: AuthenticatedState,
 ): Promise<APIGatewayProxyResult> => {
     const segmentId = parseUuidPathParameter(event.pathParameters?.id, 'id');
     const body = parseJsonBody(event.body, addSegmentCustomersSchema);
-    return buildSuccessResponse(
-        200,
-        await addSegmentCustomers(segmentId, body.customerIds, state.userId),
-    );
+
+    const result = await addSegmentCustomers(segmentId, body.customerIds, state.userId);
+
+    return buildSuccessResponse(200, result);
 };
 
+/**
+ * DELETE /v1/segments/{id}/customers/{customerId} — docs/api-contract.md
+ * §2.3. Removes one membership without deleting the customer.
+ *
+ * @param event - HTTP API v2 event with the segment and customer ids.
+ * @param state - Authenticated state supplying the audit user id.
+ *
+ * @returns 204 with an empty body.
+ *
+ * @throws ValidationError When either path id is not a UUID.
+ * @throws NotFoundError When the segment does not exist.
+ *
+ * @example
+ * const response = await handleRemoveSegmentCustomerRequest(event, state)
+ * console.log(response.statusCode, response.body) // Output: 204 ''
+ */
 export const handleRemoveSegmentCustomerRequest = async (
     event: ApiEvent,
     state: AuthenticatedState,
 ): Promise<APIGatewayProxyResult> => {
     const segmentId = parseUuidPathParameter(event.pathParameters?.id, 'id');
     const customerId = parseUuidPathParameter(event.pathParameters?.customerId, 'customerId');
+
     await removeSegmentCustomer(segmentId, customerId, state.userId);
+
     return buildNoContentResponse();
 };
 
