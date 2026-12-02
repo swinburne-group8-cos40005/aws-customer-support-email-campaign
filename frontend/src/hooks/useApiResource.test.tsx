@@ -43,11 +43,11 @@ describe("useApiResource", () => {
   })
 
   it("wraps unknown errors with a stable UNKNOWN code and message", async () => {
-    const { result } = renderHook(() =>
-      useApiResource(async () => {
-        throw new Error("boom")
-      }),
-    )
+    const load = vi.fn(async () => {
+      throw new Error("boom")
+    })
+
+    const { result } = renderHook(() => useApiResource(load))
 
     await waitFor(() => expect(result.current.error).not.toBeNull())
     expect(result.current.error).toMatchObject({
@@ -59,11 +59,11 @@ describe("useApiResource", () => {
   })
 
   it("uses a fallback message for non-Error rejections", async () => {
-    const { result } = renderHook(() =>
-      useApiResource(async () => {
-        throw "bad"
-      }),
-    )
+    const load = vi.fn(async () => {
+      throw "bad"
+    })
+
+    const { result } = renderHook(() => useApiResource(load))
 
     await waitFor(() => expect(result.current.error).not.toBeNull())
     expect(result.current.error?.message).toBe(
