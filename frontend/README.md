@@ -26,8 +26,9 @@ automatically, so new tests run locally and in CI without editing a script.
 
 `vitest.config.ts` owns the test environment, the `src/test/setup.ts` bootstrap
 (jest-dom matchers and RTL cleanup) and the coverage thresholds. Coverage is
-currently enforced for `src/utils/**/*.ts`; the scope grows as tests are added
-for hooks, the API client and components.
+enforced for the utilities plus the critical request/auth flows exercised by
+the suite: `src/lib/api.ts`, `src/hooks/useApiResource.ts`,
+`CustomerEditorModal`, `SegmentMembersModal`, `LoginPage` and `App`.
 
 ## CI and quality checks
 
