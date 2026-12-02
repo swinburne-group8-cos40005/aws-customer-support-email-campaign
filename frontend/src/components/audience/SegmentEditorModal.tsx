@@ -1,12 +1,16 @@
 import { useState, type FormEvent } from "react"
 import { Button } from "@/components/ui/Button"
 import { Icon } from "@/components/ui/Icon"
-import {
-  type ApiSegment,
-  type UpdateSegmentBody,
-} from "@/lib/api"
+import { type ApiSegment, type UpdateSegmentBody } from "@/lib/api"
 import { parseRulesJson } from "@/utils/segmentRules"
 
+/**
+ * Edit modal for an audience segment (`PUT /v1/segments/{id}`).
+ *
+ * Rules stay a JSON object because the rule vocabulary belongs to the
+ * segment domain; `parseRulesJson` catches malformed JSON before the
+ * request is sent.
+ */
 export function SegmentEditorModal({
   segment,
   onClose,
@@ -42,7 +46,11 @@ export function SegmentEditorModal({
       })
       onClose()
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Could not update this segment.")
+      setError(
+        cause instanceof Error
+          ? cause.message
+          : "Could not update this segment.",
+      )
     } finally {
       setSaving(false)
     }
@@ -63,7 +71,10 @@ export function SegmentEditorModal({
       >
         <div className="flex items-start justify-between gap-4">
           <div>
-            <h2 className="text-lg font-semibold text-[#302D37]" id="segment-editor-title">
+            <h2
+              className="text-lg font-semibold text-[#302D37]"
+              id="segment-editor-title"
+            >
               Edit segment
             </h2>
             <p className="mt-1 text-xs text-[#625E6B]">
@@ -110,10 +121,18 @@ export function SegmentEditorModal({
               value={rulesJson}
             />
           </label>
-          {error && <p className="text-xs font-medium text-[#B91C1C]" role="alert">{error}</p>}
+          {error && (
+            <p className="text-xs font-medium text-[#B91C1C]" role="alert">
+              {error}
+            </p>
+          )}
           <div className="flex justify-end gap-2 pt-1">
-            <Button disabled={saving} onClick={onClose} variant="secondary">Cancel</Button>
-            <Button disabled={saving} type="submit">{saving ? "Saving…" : "Save changes"}</Button>
+            <Button disabled={saving} onClick={onClose} variant="secondary">
+              Cancel
+            </Button>
+            <Button disabled={saving} type="submit">
+              {saving ? "Saving…" : "Save changes"}
+            </Button>
           </div>
         </form>
       </section>

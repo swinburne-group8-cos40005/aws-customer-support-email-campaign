@@ -84,7 +84,9 @@ export function AudiencePage({
       await onReload()
     } catch (cause) {
       setActionError(
-        cause instanceof Error ? cause.message : "Could not delete this segment.",
+        cause instanceof Error
+          ? cause.message
+          : "Could not delete this segment.",
       )
       setConfirmDeleteId(null)
     } finally {
@@ -241,7 +243,9 @@ export function AudiencePage({
                           disabled={deletingId === segment.segmentId}
                           onClick={() => void deleteSegment(segment.segmentId)}
                         >
-                          {deletingId === segment.segmentId ? "Deleting…" : "Delete segment"}
+                          {deletingId === segment.segmentId
+                            ? "Deleting…"
+                            : "Delete segment"}
                         </Button>
                       </div>
                     </div>

@@ -14,6 +14,7 @@ import {
     insertSegmentRow,
     listSegmentMemberRows,
     listSegmentRows,
+    mapSegmentMemberRowToResponse,
     mapSegmentRowToResponse,
     removeCustomerFromSegment,
     updateSegmentRow,
@@ -176,13 +177,39 @@ describe('listSegmentMemberRows', () => {
             .mockResolvedValueOnce({ rows: [{ customer_id: 'customer-1' }], rowCount: 1 })
             .mockResolvedValueOnce({ rows: [{ count: '21' }], rowCount: 1 });
 
-        await expect(listSegmentMemberRows(SEGMENT_ID, 'member', 2, 10)).resolves.toEqual({
+        await expect(listSegmentMemberRows(SEGMENT_ID, {
+            search: 'member',
+            limit: 10,
+            offset: 10,
+        })).resolves.toEqual({
             rows: [{ customer_id: 'customer-1' }],
             totalItems: 21,
         });
         expect(runReadQueryMock).toHaveBeenCalledTimes(2);
-        expect(runReadQueryMock.mock.calls[0]?.[1]).toEqual([SEGMENT_ID, 'member', '%member%', 10, 10]);
+        expect(runReadQueryMock.mock.calls[0]?.[1]).toEqual([
+            SEGMENT_ID,
+            'member',
+            '%member%',
+            10,
+            10,
+        ]);
         expect(runReadQueryMock.mock.calls[1]?.[1]).toEqual([SEGMENT_ID, 'member', '%member%']);
+    });
+
+    test('escapes LIKE wildcards in the search term', async () => {
+        runReadQueryMock
+            .mockResolvedValueOnce({ rows: [], rowCount: 0 })
+            .mockResolvedValueOnce({ rows: [{ count: '0' }], rowCount: 1 });
+
+        await listSegmentMemberRows(SEGMENT_ID, { search: '50%_', limit: 20, offset: 0 });
+
+        expect(runReadQueryMock.mock.calls[0]?.[1]).toEqual([
+            SEGMENT_ID,
+            '50%_',
+            '%50\\%\\_%',
+            20,
+            0,
+        ]);
     });
 
     test('returns zero total when the count query has no row', async () => {
@@ -190,7 +217,11 @@ describe('listSegmentMemberRows', () => {
             .mockResolvedValueOnce({ rows: [], rowCount: 0 })
             .mockResolvedValueOnce({ rows: [], rowCount: 0 });
 
-        await expect(listSegmentMemberRows(SEGMENT_ID, '', 1, 10)).resolves.toEqual({
+        await expect(listSegmentMemberRows(SEGMENT_ID, {
+            search: '',
+            limit: 10,
+            offset: 0,
+        })).resolves.toEqual({
             rows: [],
             totalItems: 0,
         });
@@ -270,6 +301,24 @@ describe('mapSegmentRowToResponse', () => {
             description: 'Loyalty tier gold, city Hanoi',
             rules: { city: 'Hanoi', tier: 'gold' },
             createdAt: '2026-10-01T03:00:00.000Z',
+        });
+    });
+});
+
+describe('mapSegmentMemberRowToResponse', () => {
+    test('maps the joined row onto the same customer body GET /customers returns', () => {
+        expect(mapSegmentMemberRowToResponse({
+            customer_id: 'customer-1',
+            email: 'hang.le@example.com',
+            first_name: 'Hang',
+            attributes: { city: 'Hanoi' },
+            created_at: '2026-09-06T03:00:00.000Z',
+        })).toEqual({
+            customerId: 'customer-1',
+            email: 'hang.le@example.com',
+            firstName: 'Hang',
+            attributes: { city: 'Hanoi' },
+            createdAt: '2026-09-06T03:00:00.000Z',
         });
     });
 });
