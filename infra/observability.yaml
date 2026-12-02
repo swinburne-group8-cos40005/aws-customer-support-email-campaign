@@ -170,6 +170,36 @@ Resources:
       LogGroupName: !Sub /aws/lambda/csep-preview-segment-${EnvironmentName}
       RetentionInDays: !Ref LogRetentionDays
 
+  UpdateSegmentLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub /aws/lambda/csep-update-segment-${EnvironmentName}
+      RetentionInDays: !Ref LogRetentionDays
+
+  DeleteSegmentLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub /aws/lambda/csep-delete-segment-${EnvironmentName}
+      RetentionInDays: !Ref LogRetentionDays
+
+  ListSegmentCustomersLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub /aws/lambda/csep-list-segment-customers-${EnvironmentName}
+      RetentionInDays: !Ref LogRetentionDays
+
+  AddSegmentCustomersLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub /aws/lambda/csep-add-segment-customers-${EnvironmentName}
+      RetentionInDays: !Ref LogRetentionDays
+
+  RemoveSegmentCustomerLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub /aws/lambda/csep-remove-segment-customer-${EnvironmentName}
+      RetentionInDays: !Ref LogRetentionDays
+
   ListCustomersLogGroup:
     Type: AWS::Logs::LogGroup
     Properties:
