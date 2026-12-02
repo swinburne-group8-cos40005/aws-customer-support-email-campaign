@@ -1,5 +1,4 @@
-import assert from "node:assert/strict"
-import { describe, it } from "node:test"
+import { describe, expect, it } from "vitest"
 import {
   renderTemplateString,
   sanitizePreviewHtml,
@@ -11,7 +10,7 @@ describe("renderTemplateString", () => {
     const rendered = renderTemplateString(
       "Hi {{first_name}}, tier={{ tier }}, code={{unknown_var}}",
     )
-    assert.equal(rendered, "Hi An, tier=gold, code={{unknown_var}}")
+    expect(rendered).toBe("Hi An, tier=gold, code={{unknown_var}}")
   })
 })
 
@@ -20,7 +19,7 @@ describe("stripHtmlToText", () => {
     const text = stripHtmlToText(
       "<p>Hello <strong>{{first_name}}</strong>,</p><p>A &amp; B<br/>Line 2</p>",
     )
-    assert.equal(text, "Hello {{first_name}},\nA & B\nLine 2")
+    expect(text).toBe("Hello {{first_name}},\nA & B\nLine 2")
   })
 })
 
@@ -29,8 +28,8 @@ describe("sanitizePreviewHtml", () => {
     const sanitized = sanitizePreviewHtml(
       '<p onclick="alert(1)">Hi</p><script>alert(1)</script><a href="javascript:alert(2)">Link</a>',
     )
-    assert.equal(sanitized.includes("<script"), false)
-    assert.equal(sanitized.includes("onclick"), false)
-    assert.equal(sanitized.includes("javascript:"), false)
+    expect(sanitized.includes("<script")).toBe(false)
+    expect(sanitized.includes("onclick")).toBe(false)
+    expect(sanitized.includes("javascript:")).toBe(false)
   })
 })

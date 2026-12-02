@@ -1,5 +1,4 @@
-import assert from "node:assert/strict"
-import { describe, it } from "node:test"
+import { describe, expect, it } from "vitest"
 import {
   buildSimpleRule,
   formatRulesSummary,
@@ -8,12 +7,12 @@ import {
 
 describe("buildSimpleRule", () => {
   it("converts numeric fields/ops to numbers while keeping text trimmed", () => {
-    assert.deepEqual(buildSimpleRule("points", "gte", " 200 "), {
+    expect(buildSimpleRule("points", "gte", " 200 ")).toEqual({
       field: "points",
       op: "gte",
       value: 200,
     })
-    assert.deepEqual(buildSimpleRule("city", "eq", " Da Nang "), {
+    expect(buildSimpleRule("city", "eq", " Da Nang ")).toEqual({
       field: "city",
       op: "eq",
       value: "Da Nang",
@@ -23,22 +22,21 @@ describe("buildSimpleRule", () => {
 
 describe("parseRulesJson", () => {
   it("accepts plain JSON objects and rejects arrays/primitives", () => {
-    assert.deepEqual(parseRulesJson('{"tier":"gold"}'), {
+    expect(parseRulesJson('{"tier":"gold"}')).toEqual({
       ok: true,
       value: { tier: "gold" },
     })
-    assert.equal(parseRulesJson("[1, 2]").ok, false)
-    assert.equal(parseRulesJson("{bad json").ok, false)
+    expect(parseRulesJson("[1, 2]").ok).toBe(false)
+    expect(parseRulesJson("{bad json").ok).toBe(false)
   })
 })
 
 describe("formatRulesSummary", () => {
   it("formats empty, simple, and custom rule objects clearly", () => {
-    assert.equal(formatRulesSummary({}), "All / manual membership")
-    assert.equal(
+    expect(formatRulesSummary({})).toBe("All / manual membership")
+    expect(
       formatRulesSummary({ field: "tier", op: "eq", value: "gold" }),
-      "tier = gold",
-    )
-    assert.equal(formatRulesSummary({ tier: "gold" }), '{"tier":"gold"}')
+    ).toBe("tier = gold")
+    expect(formatRulesSummary({ tier: "gold" })).toBe('{"tier":"gold"}')
   })
 })

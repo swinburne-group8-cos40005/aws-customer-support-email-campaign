@@ -1,5 +1,4 @@
-import assert from "node:assert/strict"
-import { describe, it } from "node:test"
+import { describe, expect, it } from "vitest"
 import {
   getDefaultScheduleDateTime,
   localDateTimeToUtcIso,
@@ -9,19 +8,23 @@ import {
 describe("localDateTimeToUtcIso", () => {
   it("converts valid local YYYY-MM-DD and HH:MM into UTC ISO string", () => {
     const iso = localDateTimeToUtcIso("2026-11-29", "14:30")
-    assert.match(iso, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/)
+    expect(iso).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/)
     const parsed = new Date(iso)
-    assert.equal(parsed.getFullYear(), 2026)
-    assert.equal(parsed.getMonth(), 10)
-    assert.equal(parsed.getDate(), 29)
-    assert.equal(parsed.getHours(), 14)
-    assert.equal(parsed.getMinutes(), 30)
+    expect(parsed.getFullYear()).toBe(2026)
+    expect(parsed.getMonth()).toBe(10)
+    expect(parsed.getDate()).toBe(29)
+    expect(parsed.getHours()).toBe(14)
+    expect(parsed.getMinutes()).toBe(30)
   })
 
   it("rejects invalid dates such as Feb 30 or empty inputs", () => {
-    assert.throws(() => localDateTimeToUtcIso("", "10:00"), /valid schedule/)
-    assert.throws(() => localDateTimeToUtcIso("2026-02-30", "10:00"), /valid schedule/)
-    assert.throws(() => localDateTimeToUtcIso("2026-11-29", "25:00"), /valid schedule/)
+    expect(() => localDateTimeToUtcIso("", "10:00")).toThrow(/valid schedule/)
+    expect(() => localDateTimeToUtcIso("2026-02-30", "10:00")).toThrow(
+      /valid schedule/,
+    )
+    expect(() => localDateTimeToUtcIso("2026-11-29", "25:00")).toThrow(
+      /valid schedule/,
+    )
   })
 })
 
@@ -31,11 +34,10 @@ describe("validateScheduleLeadTime", () => {
     const tooSoon = new Date(now + 4 * 60_000).toISOString()
     const exactEnough = new Date(now + 5 * 60_000).toISOString()
 
-    assert.match(
-      validateScheduleLeadTime(tooSoon, now) ?? "",
+    expect(validateScheduleLeadTime(tooSoon, now) ?? "").toMatch(
       /at least 5 minutes/,
     )
-    assert.equal(validateScheduleLeadTime(exactEnough, now), null)
+    expect(validateScheduleLeadTime(exactEnough, now)).toBeNull()
   })
 })
 
@@ -43,7 +45,7 @@ describe("getDefaultScheduleDateTime", () => {
   it("returns local date and time >= minLeadMinutes rounded up to 5 minutes", () => {
     const now = new Date(2026, 10, 29, 10, 12, 0, 0)
     const result = getDefaultScheduleDateTime(30, now)
-    assert.equal(result.date, "2026-11-29")
-    assert.equal(result.time, "10:45")
+    expect(result.date).toBe("2026-11-29")
+    expect(result.time).toBe("10:45")
   })
 })

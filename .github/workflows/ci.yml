@@ -189,11 +189,20 @@ jobs:
         if: steps.changes.outputs.run == 'true'
         run: pnpm install --frozen-lockfile
 
-      # `--if-present` starts enforcing tests as soon as the `test` script
-      # exists, without breaking the job beforehand.
-      - name: Run unit tests
+      # Vitest discovers every src/**/*.test.{ts,tsx} file, so new tests run
+      # without editing this workflow.
+      - name: Run unit tests with coverage
         if: steps.changes.outputs.run == 'true'
-        run: pnpm run --if-present test
+        run: pnpm run test:coverage
+
+      - name: Upload coverage report
+        if: always() && steps.changes.outputs.run == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: frontend-coverage
+          path: frontend/coverage
+          if-no-files-found: ignore
+          retention-days: 14
 
       - name: Typecheck
         if: steps.changes.outputs.run == 'true'
