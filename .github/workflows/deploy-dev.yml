@@ -104,6 +104,9 @@ jobs:
             echo "ARTIFACT_KEY=releases/${TAG}/api.zip"
             echo "DISPATCHER_ARTIFACT_KEY=releases/${TAG}/dispatcher.zip"
             echo "EVENT_HANDLER_ARTIFACT_KEY=releases/${TAG}/events.zip"
+            # Reported by GET /v1/health so the smoke test can prove which
+            # release is live (#117).
+            echo "SERVICE_VERSION=${TAG}"
           } >> "$GITHUB_ENV"
           if [ -f "release/worker.zip" ]; then
             echo "WORKER_ARTIFACT_KEY=releases/${TAG}/worker.zip" >> "$GITHUB_ENV"

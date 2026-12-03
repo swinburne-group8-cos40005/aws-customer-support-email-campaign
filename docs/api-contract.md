@@ -11,7 +11,7 @@
 ## 1. Global Conventions & Standards
 
 ### 1.1 Authentication & Authorization
-**All endpoints — reads and mutations alike — require an Amazon Cognito JSON Web Token (JWT)** passed in the `Authorization` header:
+**All endpoints — reads and mutations alike — require an Amazon Cognito JSON Web Token (JWT)** passed in the `Authorization` header, with two public exceptions: `GET /health` (§2.8) and the signed unsubscribe link (§2.7).
 ```http
 Authorization: Bearer <cognito_id_token>
 ```
@@ -434,3 +434,21 @@ Default thresholds (backend constants; the review levels of SES are 5 % bounce a
 Browser GETs that send `Accept: text/html` (and not `application/json`) receive a small HTML confirmation page instead.
 * **Persistence:** a first click inserts `email_suppressions(email_normalized, reason = 'customer_requested')` and an `audit_logs` row (`action = 'opt_out'`, `entity_type = 'customer_preference'`, `user_id = 'customer:public-unsubscribe'`) in the same transaction. A repeat click leaves both tables unchanged.
 * **Errors:** `400` malformed token or body, `401` invalid signature or expired token, `405` methods other than GET/POST, `500` unexpected persistence failure.
+
+### 2.8 Health Check (`/health`)
+
+#### `GET /health`
+* **Purpose:** unauthenticated liveness probe for the post-deploy smoke test (#117). It proves the API Gateway route and the Lambda bundle are wired, without depending on Cognito or the database. It is **not** a readiness check: the dev RDS instance is stopped between sessions, so the endpoint intentionally does not query Aurora.
+* **Authentication:** none (`AuthorizationType: NONE` in `infra/api.yaml`).
+* **Response `200 OK`:** no-cache JSON.
+```json
+{
+  "status": "ok",
+  "service": "csep-api",
+  "environment": "dev",
+  "version": "v2026.12.03-abc1234",
+  "timestamp": "2026-12-03T11:45:00.000Z"
+}
+```
+`version` is the release tag passed to `scripts/deploy-dev.sh` as `SERVICE_VERSION`; it is `unknown` for local or pre-#117 deploys. `timestamp` is the Lambda clock in ISO 8601 UTC.
+* **Errors:** none expected; a `5xx` means the route or bundle is broken.
