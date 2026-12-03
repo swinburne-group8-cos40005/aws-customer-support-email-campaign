@@ -10,9 +10,15 @@ import { ListSkeleton } from "@/components/ui/Skeleton"
 import { useToast } from "@/components/ui/Toast"
 import { useApiResource } from "@/hooks/useApiResource"
 import { campaignApi, type Campaign, type CampaignStatus } from "@/lib/api"
+import {
+  CAMPAIGN_SORT_OPTIONS,
+  sortCampaigns,
+  type CampaignSort,
+} from "@/utils/campaignSort"
 import { formatDateTime, formatNumber } from "@/utils/format"
 
-const PAGE_LIMIT = 10
+const PAGE_LIMITS = [10, 20, 50, 100] as const
+const DEFAULT_PAGE_LIMIT = 10
 
 const STATUS_FILTERS: Array<{ value: "" | CampaignStatus; label: string }> = [
   { value: "", label: "All" },
@@ -42,6 +48,8 @@ export function CampaignsListView({
     initialStatus,
   )
   const [page, setPage] = useState(1)
+  const [pageSize, setPageSize] = useState(DEFAULT_PAGE_LIMIT)
+  const [sort, setSort] = useState<CampaignSort>("updated-desc")
   const [search, setSearch] = useState("")
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null)
@@ -59,11 +67,11 @@ export function CampaignsListView({
         {
           status: statusFilter || undefined,
           page,
-          limit: PAGE_LIMIT,
+          limit: pageSize,
         },
         signal,
       ),
-    [statusFilter, page],
+    [statusFilter, page, pageSize],
   )
 
   const { data, error, loading, reload } = useApiResource(loadCampaigns)
@@ -77,11 +85,13 @@ export function CampaignsListView({
 
   const visibleCampaigns = useMemo(() => {
     const query = search.trim().toLowerCase()
-    if (!query) return campaigns
-    return campaigns.filter((item) =>
-      `${item.name} ${item.campaignId}`.toLowerCase().includes(query),
-    )
-  }, [campaigns, search])
+    const filtered = query
+      ? campaigns.filter((item) =>
+          `${item.name} ${item.campaignId}`.toLowerCase().includes(query),
+        )
+      : campaigns
+    return sortCampaigns(filtered, sort)
+  }, [campaigns, search, sort])
 
   async function handleDeleteDraft(id: string) {
     const target = campaigns.find((campaign) => campaign.campaignId === id)
@@ -145,17 +155,36 @@ export function CampaignsListView({
             ))}
           </div>
 
-          <div className="relative w-full lg:w-[240px]">
-            <span className="absolute left-3 top-1/2 -translate-y-1/2 text-[#625E6B]">
-              <Icon name="search" size={15} />
-            </span>
-            <input
-              aria-label="Search loaded campaigns"
-              className="h-9 w-full rounded-[9px] border border-[#E1DFE5] bg-white pl-9 pr-3 text-xs outline-none focus:border-[#EF4444]"
-              onChange={(event) => setSearch(event.target.value)}
-              placeholder="Search on current page"
-              value={search}
-            />
+          <div className="flex flex-wrap items-center gap-2 lg:justify-end">
+            <label className="flex items-center gap-1.5 text-xs text-[#625E6B]">
+              <span>Sort</span>
+              <select
+                aria-label="Sort campaigns"
+                className="h-9 rounded-[9px] border border-[#E1DFE5] bg-white px-2 text-xs text-[#33313F]"
+                onChange={(event) =>
+                  setSort(event.target.value as CampaignSort)
+                }
+                value={sort}
+              >
+                {CAMPAIGN_SORT_OPTIONS.map((option) => (
+                  <option key={option.value} value={option.value}>
+                    {option.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <div className="relative w-full sm:w-[220px]">
+              <span className="absolute left-3 top-1/2 -translate-y-1/2 text-[#625E6B]">
+                <Icon name="search" size={15} />
+              </span>
+              <input
+                aria-label="Search loaded campaigns"
+                className="h-9 w-full rounded-[9px] border border-[#E1DFE5] bg-white pl-9 pr-3 text-xs outline-none focus:border-[#EF4444]"
+                onChange={(event) => setSearch(event.target.value)}
+                placeholder="Search on current page"
+                value={search}
+              />
+            </div>
           </div>
         </div>
 
@@ -308,24 +337,47 @@ export function CampaignsListView({
             {formatNumber(pagination.totalItems)}{" "}
             {pagination.totalItems === 1 ? "campaign" : "campaigns"} · Page{" "}
             {pagination.currentPage} of {Math.max(1, pagination.totalPages)}
+            <span className="ml-1 text-[10px] text-[#8A8694]">
+              · sorted within this page
+            </span>
           </span>
-          <div className="flex gap-2">
-            <Button
-              disabled={pagination.currentPage <= 1 || loading}
-              onClick={() => setPage((p) => Math.max(1, p - 1))}
-              variant="secondary"
-            >
-              Previous
-            </Button>
-            <Button
-              disabled={
-                pagination.currentPage >= pagination.totalPages || loading
-              }
-              onClick={() => setPage((p) => p + 1)}
-              variant="secondary"
-            >
-              Next
-            </Button>
+          <div className="flex flex-wrap items-center gap-3">
+            <label className="flex items-center gap-1.5">
+              <span>Rows per page</span>
+              <select
+                aria-label="Rows per page"
+                className="rounded-md border border-[#E3E2EA] bg-white px-2 py-1 text-xs text-[#33313F]"
+                onChange={(event) => {
+                  setPageSize(Number(event.target.value))
+                  setPage(1)
+                }}
+                value={pageSize}
+              >
+                {PAGE_LIMITS.map((limit) => (
+                  <option key={limit} value={limit}>
+                    {limit}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <div className="flex gap-2">
+              <Button
+                disabled={pagination.currentPage <= 1 || loading}
+                onClick={() => setPage((p) => Math.max(1, p - 1))}
+                variant="secondary"
+              >
+                Previous
+              </Button>
+              <Button
+                disabled={
+                  pagination.currentPage >= pagination.totalPages || loading
+                }
+                onClick={() => setPage((p) => p + 1)}
+                variant="secondary"
+              >
+                Next
+              </Button>
+            </div>
           </div>
         </div>
       </section>
