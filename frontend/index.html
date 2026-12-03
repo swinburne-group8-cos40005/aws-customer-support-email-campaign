@@ -10,6 +10,23 @@
     />
     <meta name="robots" content="noindex, nofollow" />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <script>
+      // Apply the theme before React paints so a dark-mode user never sees a
+      // white flash. Keep the key in sync with src/lib/theme.ts.
+      ;(() => {
+        try {
+          const stored = localStorage.getItem("postly.darkMode")
+          const dark =
+            stored === null
+              ? window.matchMedia?.("(prefers-color-scheme: dark)").matches
+              : stored === "true"
+          if (dark) document.documentElement.classList.add("theme-dark")
+          document.documentElement.style.colorScheme = dark ? "dark" : "light"
+        } catch {
+          // Storage or matchMedia can be unavailable; keep the light default.
+        }
+      })()
+    </script>
   </head>
   <body>
     <div id="root"></div>

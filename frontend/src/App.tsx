@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react"
+import { useTheme } from "@/hooks/useTheme"
 import { LoginPage } from "@/pages/LoginPage"
 import { Workspace } from "@/Workspace"
 import {
@@ -15,7 +16,7 @@ let authInitialization: Promise<boolean> | undefined
 
 export default function App() {
   const [loggedIn, setLoggedIn] = useState<boolean | null>(null)
-  const [darkMode, setDarkMode] = useState(false)
+  const { darkMode, toggleTheme } = useTheme()
   const [error, setError] = useState("")
 
   useEffect(() => {
@@ -44,8 +45,6 @@ export default function App() {
       setLoggedIn(false)
     })
   }, [])
-
-  const toggleTheme = () => setDarkMode((value) => !value)
 
   const handleLogout = useCallback(() => {
     signOut()

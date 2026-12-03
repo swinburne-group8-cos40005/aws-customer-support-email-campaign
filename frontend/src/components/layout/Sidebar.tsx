@@ -1,3 +1,4 @@
+import { useEffect } from "react"
 import { Icon } from "@/components/ui/Icon"
 import { Logo } from "@/components/ui/Logo"
 import { navItems } from "@/data/navItems"
@@ -34,6 +35,15 @@ export function Sidebar({
     "Signed-in user"
   const initials = computeInitials(displayName)
 
+  useEffect(() => {
+    if (!mobileOpen) return
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") onCloseMobile?.()
+    }
+    document.addEventListener("keydown", handleKeyDown)
+    return () => document.removeEventListener("keydown", handleKeyDown)
+  }, [mobileOpen, onCloseMobile])
+
   const selectView = (nextView: AppView) => {
     onViewChange(nextView)
     onCloseMobile?.()
@@ -58,6 +68,7 @@ export function Sidebar({
       <nav className="mt-9 space-y-1">
         {navItems.map((item) => (
           <button
+            aria-current={item.view === view ? "page" : undefined}
             className={`flex h-10 w-full items-center gap-3 rounded-[10px] px-3 text-[13px] font-medium transition ${
               item.view === view
                 ? "bg-[#FEE2E2] text-[#C81E1E]"
@@ -78,6 +89,7 @@ export function Sidebar({
           Workspace
         </p>
         <button
+          aria-current={view === "settings" ? "page" : undefined}
           className={`flex h-10 w-full items-center gap-3 rounded-[10px] px-3 text-[13px] font-medium transition ${
             view === "settings"
               ? "bg-[#FEE2E2] text-[#C81E1E]"
@@ -89,6 +101,7 @@ export function Sidebar({
           <Icon name="settings" size={18} /> Settings
         </button>
         <button
+          aria-current={view === "help" ? "page" : undefined}
           className={`flex h-10 w-full items-center gap-3 rounded-[10px] px-3 text-[13px] font-medium transition ${
             view === "help"
               ? "bg-[#FEE2E2] text-[#C81E1E]"
