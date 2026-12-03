@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from "react"
 import { Button } from "@/components/ui/Button"
 import { Icon } from "@/components/ui/Icon"
+import { Modal } from "@/components/ui/Modal"
 import { type ApiSegment, type CreateSegmentBody } from "@/lib/api"
 import {
   buildSimpleRule,
@@ -105,18 +106,12 @@ export function AddSegmentButton({
       </button>
 
       {open && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4"
-          onMouseDown={(event) => {
-            if (event.target === event.currentTarget && !saving) close()
-          }}
+        <Modal
+          className="rounded-2xl bg-white p-6 shadow-xl"
+          closeDisabled={saving}
+          labelledBy="create-segment-title"
+          onClose={close}
         >
-          <section
-            aria-labelledby="create-segment-title"
-            aria-modal="true"
-            className="w-full max-w-lg rounded-2xl bg-white p-6 shadow-xl"
-            role="dialog"
-          >
             <div className="flex items-start justify-between gap-4">
               <div>
                 <h2
@@ -266,8 +261,7 @@ export function AddSegmentButton({
                 </Button>
               </div>
             </form>
-          </section>
-        </div>
+        </Modal>
       )}
     </>
   )

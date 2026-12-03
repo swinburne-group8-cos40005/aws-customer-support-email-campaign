@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react"
 import { Button } from "@/components/ui/Button"
 import { Icon } from "@/components/ui/Icon"
+import { Modal } from "@/components/ui/Modal"
 import { campaignApi, type ApiCustomer, type ApiSegment } from "@/lib/api"
 
 const PAGE_SIZE = 10
@@ -148,18 +149,13 @@ export function SegmentMembersModal({
   const setPage = tab === "members" ? setMemberPage : setCustomerPage
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4"
-      onMouseDown={(event) => {
-        if (event.target === event.currentTarget && !workingId) onClose()
-      }}
+    <Modal
+      className="flex max-h-[90vh] flex-col rounded-xl bg-white shadow-xl"
+      closeDisabled={Boolean(workingId)}
+      labelledBy="segment-members-title"
+      maxWidth="2xl"
+      onClose={onClose}
     >
-      <section
-        aria-labelledby="segment-members-title"
-        aria-modal="true"
-        className="flex max-h-[90vh] w-full max-w-2xl flex-col rounded-xl bg-white shadow-xl"
-        role="dialog"
-      >
         <header className="flex items-start justify-between gap-4 border-b border-[#ECEAEF] p-5">
           <div className="min-w-0">
             <h2
@@ -321,7 +317,6 @@ export function SegmentMembersModal({
             </Button>
           </div>
         </footer>
-      </section>
-    </div>
+    </Modal>
   )
 }

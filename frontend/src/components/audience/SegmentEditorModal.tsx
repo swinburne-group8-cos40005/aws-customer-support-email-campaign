@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from "react"
 import { Button } from "@/components/ui/Button"
 import { Icon } from "@/components/ui/Icon"
+import { Modal } from "@/components/ui/Modal"
 import { type ApiSegment, type UpdateSegmentBody } from "@/lib/api"
 import { parseRulesJson } from "@/utils/segmentRules"
 
@@ -57,18 +58,12 @@ export function SegmentEditorModal({
   }
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4"
-      onMouseDown={(event) => {
-        if (event.target === event.currentTarget && !saving) onClose()
-      }}
+    <Modal
+      className="max-h-[90vh] overflow-y-auto rounded-xl bg-white p-6 shadow-xl"
+      closeDisabled={saving}
+      labelledBy="segment-editor-title"
+      onClose={onClose}
     >
-      <section
-        aria-labelledby="segment-editor-title"
-        aria-modal="true"
-        className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-xl bg-white p-6 shadow-xl"
-        role="dialog"
-      >
         <div className="flex items-start justify-between gap-4">
           <div>
             <h2
@@ -135,7 +130,6 @@ export function SegmentEditorModal({
             </Button>
           </div>
         </form>
-      </section>
-    </div>
+    </Modal>
   )
 }

@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from "react"
 import { Button } from "@/components/ui/Button"
 import { Icon } from "@/components/ui/Icon"
+import { Modal } from "@/components/ui/Modal"
 import {
   type ApiCustomer,
   type CreateCustomerBody,
@@ -82,18 +83,12 @@ export function CustomerEditorModal({
   }
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4"
-      onMouseDown={(event) => {
-        if (event.target === event.currentTarget && !saving) onClose()
-      }}
+    <Modal
+      className="max-h-[90vh] overflow-y-auto rounded-2xl bg-white p-6 shadow-xl"
+      closeDisabled={saving}
+      labelledBy="customer-editor-title"
+      onClose={onClose}
     >
-      <section
-        aria-labelledby="customer-editor-title"
-        aria-modal="true"
-        className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl bg-white p-6 shadow-xl"
-        role="dialog"
-      >
         <div className="flex items-start justify-between gap-4">
           <div>
             <h2
@@ -183,7 +178,6 @@ export function CustomerEditorModal({
             </Button>
           </div>
         </form>
-      </section>
-    </div>
+    </Modal>
   )
 }

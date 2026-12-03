@@ -3,6 +3,7 @@ import { CustomerPreferencesPanel } from "@/components/audience/CustomerPreferen
 import { CustomerEditorModal } from "@/components/customers/CustomerEditorModal"
 import { Button } from "@/components/ui/Button"
 import { Icon } from "@/components/ui/Icon"
+import { Modal } from "@/components/ui/Modal"
 import { PageIntro } from "@/components/ui/PageIntro"
 import { useToast } from "@/components/ui/Toast"
 import { useApiResource } from "@/hooks/useApiResource"
@@ -350,20 +351,12 @@ export function CustomersPage() {
       )}
 
       {preferencesTarget !== null && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4"
-          onMouseDown={(event) => {
-            if (event.target === event.currentTarget) {
-              setPreferencesTarget(null)
-            }
-          }}
+        <Modal
+          className="max-h-[90vh] overflow-y-auto rounded-2xl bg-white p-5 shadow-xl"
+          labelledBy="customer-preferences-title"
+          maxWidth="2xl"
+          onClose={() => setPreferencesTarget(null)}
         >
-          <section
-            aria-labelledby="customer-preferences-title"
-            aria-modal="true"
-            className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl bg-white p-5 shadow-xl"
-            role="dialog"
-          >
             <div className="flex items-start justify-between gap-4 px-1">
               <div>
                 <h2
@@ -389,8 +382,7 @@ export function CustomersPage() {
               customerId={preferencesTarget.customerId}
               embedded
             />
-          </section>
-        </div>
+        </Modal>
       )}
     </main>
   )

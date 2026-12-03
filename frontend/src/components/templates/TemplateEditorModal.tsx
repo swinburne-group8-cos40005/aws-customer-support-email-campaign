@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react"
 import { Button } from "@/components/ui/Button"
 import { Icon } from "@/components/ui/Icon"
+import { Modal } from "@/components/ui/Modal"
 import {
   campaignApi,
   type ApiTemplate,
@@ -135,18 +136,13 @@ export function TemplateEditorModal({
   const srcDoc = `<!doctype html><html><body style="font-family:Inter,system-ui,sans-serif;padding:16px;margin:0;color:#282631;font-size:14px;line-height:1.5;">${effectiveHtml}</body></html>`
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4"
-      onMouseDown={(event) => {
-        if (event.target === event.currentTarget && !saving) onClose()
-      }}
+    <Modal
+      className="max-h-[92vh] overflow-y-auto rounded-2xl bg-white p-6 shadow-xl"
+      closeDisabled={saving}
+      labelledBy="template-editor-title"
+      maxWidth="4xl"
+      onClose={onClose}
     >
-      <section
-        aria-labelledby="template-editor-title"
-        aria-modal="true"
-        className="max-h-[92vh] w-full max-w-4xl overflow-y-auto rounded-2xl bg-white p-6 shadow-xl"
-        role="dialog"
-      >
         <div className="flex items-start justify-between gap-4 border-b border-[#ECEAEF] pb-4">
           <div>
             <h2
@@ -336,7 +332,6 @@ export function TemplateEditorModal({
             </div>
           </aside>
         </form>
-      </section>
-    </div>
+    </Modal>
   )
 }
