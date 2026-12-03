@@ -34,6 +34,7 @@ The script deploys every stack it can provision in the order below, skips stacks
 | `SES_VERIFIED_DOMAIN` | no | Defaults to `emailsupport.id.vn`; must be a verified SES domain identity |
 | `SES_FROM_EMAIL` | no | Defaults to `noreply@emailsupport.id.vn`; must be verified under `SES_VERIFIED_DOMAIN` |
 | `SNS_TOPIC_ARN` | no | Defaults to the `csep-ses` event-topic export when that stack exists |
+| `SERVICE_VERSION` | no | Release tag reported by `GET /v1/health`; `unknown` when unset |
 
 Quick start from AWS CloudShell or a configured local CLI (CloudShell has no `VPC_ID`/`SUBNET_IDS` exported, so resolve them first; `FRONTEND_ORIGIN` can be left out because the script reads it from `csep-cloudfront`):
 
@@ -376,7 +377,8 @@ Tighten `PowerUserAccess` to an explicit service/action list once the deploy wor
 4. The release assets are downloaded, checked against `SHA256SUMS`, uploaded to `s3://<artifact-bucket>/releases/<tag>/`, and passed to `scripts/deploy-dev.sh` as `ARTIFACT_KEY`, `DISPATCHER_ARTIFACT_KEY`, `EVENT_HANDLER_ARTIFACT_KEY` (and `WORKER_ARTIFACT_KEY` when the release contains it).
 5. `API_ID` is read from the existing `csep-observability` stack (falling back to `apigatewayv2 get-apis`), and `SNS_TOPIC_ARN` from `csep-feedback`, so they are not duplicated as variables.
 6. The script prints every stack status and the job fails when a stack it deployed is not complete.
-7. The same job builds the frontend with the values in the `csep-api` `FrontendConfig` output, syncs `frontend/dist` to the `csep-cloudfront` bucket (`--delete`, fingerprinted assets immutable, `index.html` no-cache), and invalidates `/*` on the distribution. One environment approval covers both halves, and the frontend cannot be published ahead of the API it points at.
+7. The same job builds the frontend with the values in the `csep-api` `FrontendConfig` output, syncs `frontend/dist` to the `csep-cloudfront` bucket (`--delete`, fingerprinted assets immutable, `index.html` no-cache), invalidates `/*` on the distribution and waits for the invalidation. One environment approval covers both halves, and the frontend cannot be published ahead of the API it points at.
+8. `scripts/smoke-test.sh` verifies the eight core `csep-*` stacks, `GET /v1/health` (including the release tag), the auth boundary (`/v1/campaigns` without a token → `401`), the CloudFront SPA shell and its hashed asset, the four SQS queues and the SES event destination. It fails the job on any mismatch; run it locally after a manual deploy with `EXPECTED_VERSION=<tag> ./scripts/smoke-test.sh`.
 
 Repository configuration used by the workflow:
 
