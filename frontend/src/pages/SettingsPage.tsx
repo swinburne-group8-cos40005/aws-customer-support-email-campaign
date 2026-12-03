@@ -1,6 +1,7 @@
 import { useState } from "react"
 import { Button } from "@/components/ui/Button"
 import { Icon } from "@/components/ui/Icon"
+import { useToast } from "@/components/ui/Toast"
 import { type WorkspaceSettings } from "@/types"
 
 export function SettingsPage({
@@ -10,6 +11,7 @@ export function SettingsPage({
   settings: WorkspaceSettings
   onSave: (settings: WorkspaceSettings) => void
 }) {
+  const { notify } = useToast()
   const [draft, setDraft] = useState(settings)
   const [saved, setSaved] = useState(false)
 
@@ -71,6 +73,7 @@ export function SettingsPage({
             onClick={() => {
               onSave(draft)
               setSaved(true)
+              notify({ title: "Settings saved" })
             }}
           >
             Save changes

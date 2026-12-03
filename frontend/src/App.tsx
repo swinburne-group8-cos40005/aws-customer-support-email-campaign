@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react"
+import { ToastProvider } from "@/components/ui/Toast"
 import { useTheme } from "@/hooks/useTheme"
 import { LoginPage } from "@/pages/LoginPage"
 import { Workspace } from "@/Workspace"
@@ -57,25 +58,29 @@ export default function App() {
     return <main className="p-8 text-sm text-[#625E6B]">Checking sign-in...</main>
   }
 
-  return loggedIn ? (
-    <Workspace
-      darkMode={darkMode}
-      onLogout={handleLogout}
-      onToggleTheme={toggleTheme}
-    />
-  ) : (
-    <LoginPage
-      darkMode={darkMode}
-      error={error}
-      onSignIn={async (email, password) => {
-        setError("")
-        await signIn(email, password)
-        setLoggedIn(true)
-      }}
-      onSignUp={signUp}
-      onConfirmSignUp={confirmSignUp}
-      onResendConfirmationCode={resendConfirmationCode}
-      onToggleTheme={toggleTheme}
-    />
+  return (
+    <ToastProvider>
+      {loggedIn ? (
+        <Workspace
+          darkMode={darkMode}
+          onLogout={handleLogout}
+          onToggleTheme={toggleTheme}
+        />
+      ) : (
+        <LoginPage
+          darkMode={darkMode}
+          error={error}
+          onSignIn={async (email, password) => {
+            setError("")
+            await signIn(email, password)
+            setLoggedIn(true)
+          }}
+          onSignUp={signUp}
+          onConfirmSignUp={confirmSignUp}
+          onResendConfirmationCode={resendConfirmationCode}
+          onToggleTheme={toggleTheme}
+        />
+      )}
+    </ToastProvider>
   )
 }
