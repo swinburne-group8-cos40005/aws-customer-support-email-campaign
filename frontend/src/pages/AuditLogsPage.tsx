@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react"
 import { Button } from "@/components/ui/Button"
+import { CopyButton } from "@/components/ui/CopyButton"
 import { EmptyState } from "@/components/ui/EmptyState"
 import { Icon } from "@/components/ui/Icon"
 import { PageIntro } from "@/components/ui/PageIntro"
@@ -346,14 +347,24 @@ export function AuditLogsPage() {
                 </div>
 
                 <div className="mt-3 grid gap-2 text-xs sm:grid-cols-2">
-                  <p className="break-all text-[#625E6B]">
-                    <strong className="text-[#403C49]">User:</strong>{" "}
-                    <span className="font-mono">{log.userId}</span>
-                  </p>
-                  <p className="break-all text-[#625E6B]">
-                    <strong className="text-[#403C49]">Entity ID:</strong>{" "}
-                    <span className="font-mono">{log.entityId}</span>
-                  </p>
+                  <div className="flex min-w-0 items-start gap-1">
+                    <p className="min-w-0 break-all text-[#625E6B]">
+                      <strong className="text-[#403C49]">User:</strong>{" "}
+                      <span className="font-mono">{log.userId}</span>
+                    </p>
+                    <CopyButton label="User ID" size={12} value={log.userId} />
+                  </div>
+                  <div className="flex min-w-0 items-start gap-1">
+                    <p className="min-w-0 break-all text-[#625E6B]">
+                      <strong className="text-[#403C49]">Entity ID:</strong>{" "}
+                      <span className="font-mono">{log.entityId}</span>
+                    </p>
+                    <CopyButton
+                      label="Entity ID"
+                      size={12}
+                      value={log.entityId}
+                    />
+                  </div>
                 </div>
 
                 <details className="mt-4">

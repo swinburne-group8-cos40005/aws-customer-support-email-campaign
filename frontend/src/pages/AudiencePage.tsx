@@ -4,6 +4,7 @@ import { SegmentEditorModal } from "@/components/audience/SegmentEditorModal"
 import { SegmentMembersModal } from "@/components/audience/SegmentMembersModal"
 import { AddSegmentButton } from "@/components/ui/AddSegmentButton"
 import { Button } from "@/components/ui/Button"
+import { CopyButton } from "@/components/ui/CopyButton"
 import { EmptyState } from "@/components/ui/EmptyState"
 import { Icon } from "@/components/ui/Icon"
 import { PageIntro } from "@/components/ui/PageIntro"
@@ -186,9 +187,16 @@ export function AudiencePage({
                         <Icon name="users" size={18} />
                       </span>
                       <div className="min-w-0">
-                        <p className="text-sm font-semibold text-[#373440]">
-                          {segment.name}
-                        </p>
+                        <div className="flex items-center gap-1">
+                          <p className="min-w-0 truncate text-sm font-semibold text-[#373440]">
+                            {segment.name}
+                          </p>
+                          <CopyButton
+                            label="Segment ID"
+                            size={12}
+                            value={segment.segmentId}
+                          />
+                        </div>
                         <p className="mt-0.5 text-xs text-[#625E6B]">
                           {segment.description || "No description"}
                         </p>
