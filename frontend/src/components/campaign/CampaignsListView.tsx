@@ -3,8 +3,10 @@ import { CampaignDetailPanel } from "@/components/campaign/CampaignDetailPanel"
 import { ErrorState } from "@/components/stats/ErrorState"
 import { StatusPill } from "@/components/stats/StatusPill"
 import { Button } from "@/components/ui/Button"
+import { EmptyState } from "@/components/ui/EmptyState"
 import { Icon } from "@/components/ui/Icon"
 import { PageIntro } from "@/components/ui/PageIntro"
+import { ListSkeleton } from "@/components/ui/Skeleton"
 import { useToast } from "@/components/ui/Toast"
 import { useApiResource } from "@/hooks/useApiResource"
 import { campaignApi, type Campaign, type CampaignStatus } from "@/lib/api"
@@ -167,9 +169,10 @@ export function CampaignsListView({
         )}
 
         {loading && !data && (
-          <p className="p-8 text-center text-xs text-[#625E6B]">
-            Loading campaigns…
-          </p>
+          <div>
+            <p className="sr-only">Loading campaigns…</p>
+            <ListSkeleton rows={4} />
+          </div>
         )}
 
         {error && !data && (
@@ -182,18 +185,26 @@ export function CampaignsListView({
         )}
 
         {data && visibleCampaigns.length === 0 && (
-          <div className="p-10 text-center">
-            <p className="text-sm text-[#625E6B]">
-              {campaigns.length === 0
-                ? "No campaigns found for this status."
-                : "No campaigns match your search query on this page."}
-            </p>
-            {campaigns.length === 0 && (
-              <Button className="mt-4" onClick={onNewCampaign}>
-                <Icon name="plus" size={15} /> Create your first campaign
-              </Button>
-            )}
-          </div>
+          <EmptyState
+            action={
+              campaigns.length === 0 ? (
+                <Button onClick={onNewCampaign}>
+                  <Icon name="plus" size={15} /> Create your first campaign
+                </Button>
+              ) : undefined
+            }
+            description={
+              campaigns.length === 0
+                ? "Create a draft, pick a template and audience, then schedule or send it."
+                : "Try another status filter or clear the search box."
+            }
+            icon={campaigns.length === 0 ? "campaign" : "search"}
+            title={
+              campaigns.length === 0
+                ? "No campaigns yet"
+                : "No campaigns match this view"
+            }
+          />
         )}
 
         {visibleCampaigns.length > 0 && (

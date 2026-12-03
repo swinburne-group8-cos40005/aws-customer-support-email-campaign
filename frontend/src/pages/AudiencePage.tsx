@@ -4,8 +4,10 @@ import { SegmentEditorModal } from "@/components/audience/SegmentEditorModal"
 import { SegmentMembersModal } from "@/components/audience/SegmentMembersModal"
 import { AddSegmentButton } from "@/components/ui/AddSegmentButton"
 import { Button } from "@/components/ui/Button"
+import { EmptyState } from "@/components/ui/EmptyState"
 import { Icon } from "@/components/ui/Icon"
 import { PageIntro } from "@/components/ui/PageIntro"
+import { ListSkeleton } from "@/components/ui/Skeleton"
 import { useToast } from "@/components/ui/Toast"
 import {
   campaignApi,
@@ -166,7 +168,10 @@ export function AudiencePage({
         )}
 
         {loading && segments.length === 0 ? (
-          <p className="p-5 text-sm text-[#625E6B]">Loading segments…</p>
+          <div>
+            <p className="sr-only">Loading segments…</p>
+            <ListSkeleton rows={4} />
+          </div>
         ) : visible.length > 0 ? (
           <div className="divide-y divide-[#ECEAEF]">
             {visible.map((segment) => {
@@ -298,11 +303,19 @@ export function AudiencePage({
             })}
           </div>
         ) : (
-          <p className="p-5 text-sm text-[#625E6B]">
-            {segments.length === 0
-              ? "No segments are available."
-              : "No segments match your search."}
-          </p>
+          <EmptyState
+            description={
+              segments.length === 0
+                ? "Create a segment to group customers by attributes, then preview its reachable audience."
+                : "Try a different name or description."
+            }
+            icon={segments.length === 0 ? "audience" : "search"}
+            title={
+              segments.length === 0
+                ? "No segments yet"
+                : "No segments match this search"
+            }
+          />
         )}
       </section>
 

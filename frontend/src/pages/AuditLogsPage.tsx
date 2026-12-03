@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react"
 import { Button } from "@/components/ui/Button"
+import { EmptyState } from "@/components/ui/EmptyState"
 import { Icon } from "@/components/ui/Icon"
 import { PageIntro } from "@/components/ui/PageIntro"
+import { ListSkeleton } from "@/components/ui/Skeleton"
 import { getAuditLogs, type AuditLog } from "@/services/auditLogs"
 import { formatDateTime } from "@/utils/format"
 import { isValidUuid } from "@/utils/validation"
@@ -314,13 +316,16 @@ export function AuditLogsPage() {
         </div>
 
         {loading ? (
-          <p className="p-8 text-center text-sm text-[#777382]">
-            Loading audit records…
-          </p>
+          <div>
+            <p className="sr-only">Loading audit records…</p>
+            <ListSkeleton rows={4} />
+          </div>
         ) : logs.length === 0 ? (
-          <p className="p-8 text-center text-sm text-[#777382]">
-            No audit records found.
-          </p>
+          <EmptyState
+            description="Try clearing the entity type, entity ID or user ID filters."
+            icon="clock"
+            title="No audit records found"
+          />
         ) : (
           <div className="divide-y divide-[#ECEAEF]">
             {logs.map((log) => (

@@ -8,6 +8,7 @@ import { SendBreakdownBar } from "@/components/stats/SendBreakdownBar"
 import { StatCard } from "@/components/stats/StatCard"
 import { StatusPill } from "@/components/stats/StatusPill"
 import { Button } from "@/components/ui/Button"
+import { EmptyState } from "@/components/ui/EmptyState"
 import { Icon } from "@/components/ui/Icon"
 import { PageIntro } from "@/components/ui/PageIntro"
 import { useStatsOverview } from "@/hooks/useStats"
@@ -186,9 +187,12 @@ function Dashboard({
         </div>
 
         {recentCampaigns.length === 0 ? (
-          <p className="px-6 py-10 text-center text-xs text-[#625E6B]">
-            No campaigns yet. Create one and its results will appear here.
-          </p>
+          <EmptyState
+            compact
+            description="Create one and its delivery results will appear here."
+            icon="campaign"
+            title="No campaigns yet"
+          />
         ) : (
           <div className="divide-y divide-[#ECEAEF]">
             <div className="hidden grid-cols-[minmax(0,1.6fr)_100px_minmax(0,1.3fr)_110px_110px] gap-4 px-6 py-2.5 text-[10px] font-bold uppercase tracking-[0.08em] text-[#625E6B] lg:grid">
