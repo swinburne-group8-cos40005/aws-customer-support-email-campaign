@@ -1,4 +1,4 @@
-import { useCallback, useState, type FormEvent } from "react"
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react"
 import { CustomerPreferencesPanel } from "@/components/audience/CustomerPreferencesPanel"
 import { CustomerEditorModal } from "@/components/customers/CustomerEditorModal"
 import { Button } from "@/components/ui/Button"
@@ -8,8 +8,10 @@ import { Icon } from "@/components/ui/Icon"
 import { Modal } from "@/components/ui/Modal"
 import { PageIntro } from "@/components/ui/PageIntro"
 import { ListSkeleton } from "@/components/ui/Skeleton"
+import { SortButton } from "@/components/ui/SortButton"
 import { useToast } from "@/components/ui/Toast"
 import { useApiResource } from "@/hooks/useApiResource"
+import { useDebouncedValue } from "@/hooks/useDebouncedValue"
 import {
   campaignApi,
   type ApiCustomer,
@@ -17,8 +19,17 @@ import {
   type UpdateCustomerBody,
 } from "@/lib/api"
 import { formatDateTime } from "@/utils/format"
+import {
+  compareDates,
+  compareText,
+  toggleSort,
+  type SortDirection,
+} from "@/utils/sort"
 
-const PAGE_SIZE = 20
+const PAGE_SIZES = [10, 20, 50, 100] as const
+const DEFAULT_PAGE_SIZE = 20
+
+type CustomerSortKey = "customer" | "created"
 
 /**
  * Customer directory: server-side search, pagination, create/edit/delete,
@@ -29,6 +40,9 @@ export function CustomersPage() {
   const [searchInput, setSearchInput] = useState("")
   const [search, setSearch] = useState("")
   const [page, setPage] = useState(1)
+  const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE)
+  const [sortKey, setSortKey] = useState<CustomerSortKey>("created")
+  const [sortDirection, setSortDirection] = useState<SortDirection>("desc")
   const [editorTarget, setEditorTarget] = useState<"new" | ApiCustomer | null>(
     null,
   )
@@ -38,10 +52,22 @@ export function CustomersPage() {
   const [deletingId, setDeletingId] = useState<string | null>(null)
   const [actionError, setActionError] = useState("")
 
+  const debouncedSearchInput = useDebouncedValue(searchInput, 350)
+
+  // Typing searches automatically once the input settles; the Search button
+  // still submits immediately for keyboard users.
+  useEffect(() => {
+    setSearch(debouncedSearchInput.trim())
+    setPage(1)
+  }, [debouncedSearchInput])
+
   const load = useCallback(
     (signal: AbortSignal) =>
-      campaignApi.listCustomers({ search, page, limit: PAGE_SIZE }, signal),
-    [search, page],
+      campaignApi.listCustomers(
+        { search, page, limit: pageSize },
+        signal,
+      ),
+    [search, page, pageSize],
   )
   const { data, error, loading, reload } = useApiResource(load)
 
@@ -49,6 +75,24 @@ export function CustomersPage() {
   const pagination = data?.pagination
   const totalPages = pagination?.totalPages ?? 0
   const totalItems = pagination?.totalItems ?? 0
+
+  const sortedCustomers = useMemo(() => {
+    const rows = [...customers]
+    rows.sort((a, b) => {
+      const result =
+        sortKey === "created"
+          ? compareDates(a.createdAt, b.createdAt)
+          : compareText(a.firstName ?? a.email, b.firstName ?? b.email)
+      return sortDirection === "asc" ? result : -result
+    })
+    return rows
+  }, [customers, sortKey, sortDirection])
+
+  function handleSort(key: CustomerSortKey) {
+    const next = toggleSort(sortKey, sortDirection, key)
+    setSortKey(next.key)
+    setSortDirection(next.direction)
+  }
 
   function submitSearch(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -202,14 +246,42 @@ export function CustomersPage() {
               </caption>
               <thead className="border-b border-[#ECEAEF] bg-[#FAF9FB] text-[11px] uppercase tracking-[0.06em] text-[#625E6B]">
                 <tr>
-                  <th className="px-5 py-3 font-semibold" scope="col">
-                    Customer
+                  <th
+                    aria-sort={
+                      sortKey === "customer"
+                        ? sortDirection === "asc"
+                          ? "ascending"
+                          : "descending"
+                        : "none"
+                    }
+                    className="px-5 py-3 font-semibold"
+                    scope="col"
+                  >
+                    <SortButton
+                      direction={sortKey === "customer" ? sortDirection : null}
+                      label="Customer"
+                      onClick={() => handleSort("customer")}
+                    />
                   </th>
                   <th className="px-4 py-3 font-semibold" scope="col">
                     Attributes
                   </th>
-                  <th className="px-4 py-3 font-semibold" scope="col">
-                    Created
+                  <th
+                    aria-sort={
+                      sortKey === "created"
+                        ? sortDirection === "asc"
+                          ? "ascending"
+                          : "descending"
+                        : "none"
+                    }
+                    className="px-4 py-3 font-semibold"
+                    scope="col"
+                  >
+                    <SortButton
+                      direction={sortKey === "created" ? sortDirection : null}
+                      label="Created"
+                      onClick={() => handleSort("created")}
+                    />
                   </th>
                   <th
                     className="px-5 py-3 text-right font-semibold"
@@ -220,7 +292,7 @@ export function CustomersPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#ECEAEF]">
-                {customers.map((customer) => {
+                {sortedCustomers.map((customer) => {
                   const isConfirming = confirmDeleteId === customer.customerId
                   const isDeleting = deletingId === customer.customerId
                   const attributes = Object.entries(customer.attributes ?? {})
@@ -342,24 +414,47 @@ export function CustomersPage() {
           <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#ECEAEF] px-5 py-3 text-xs text-[#625E6B]">
             <p>
               Page {pagination.currentPage} of {Math.max(totalPages, 1)}
+              <span className="ml-1 text-[10px] text-[#8A8694]">
+                · sorted within this page
+              </span>
             </p>
-            <div className="flex items-center gap-2">
-              <button
-                className="rounded-lg border border-[#E3E2EA] bg-white px-3 py-1.5 font-semibold text-[#33313F] disabled:cursor-not-allowed disabled:opacity-50"
-                disabled={page <= 1 || loading}
-                onClick={() => setPage((current) => Math.max(current - 1, 1))}
-                type="button"
-              >
-                Previous
-              </button>
-              <button
-                className="rounded-lg border border-[#E3E2EA] bg-white px-3 py-1.5 font-semibold text-[#33313F] disabled:cursor-not-allowed disabled:opacity-50"
-                disabled={page >= totalPages || loading}
-                onClick={() => setPage((current) => current + 1)}
-                type="button"
-              >
-                Next
-              </button>
+            <div className="flex flex-wrap items-center gap-3">
+              <label className="flex items-center gap-1.5">
+                <span>Rows per page</span>
+                <select
+                  aria-label="Rows per page"
+                  className="rounded-md border border-[#E3E2EA] bg-white px-2 py-1 text-xs text-[#33313F]"
+                  onChange={(event) => {
+                    setPageSize(Number(event.target.value))
+                    setPage(1)
+                  }}
+                  value={pageSize}
+                >
+                  {PAGE_SIZES.map((size) => (
+                    <option key={size} value={size}>
+                      {size}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <div className="flex items-center gap-2">
+                <button
+                  className="rounded-lg border border-[#E3E2EA] bg-white px-3 py-1.5 font-semibold text-[#33313F] disabled:cursor-not-allowed disabled:opacity-50"
+                  disabled={page <= 1 || loading}
+                  onClick={() => setPage((current) => Math.max(current - 1, 1))}
+                  type="button"
+                >
+                  Previous
+                </button>
+                <button
+                  className="rounded-lg border border-[#E3E2EA] bg-white px-3 py-1.5 font-semibold text-[#33313F] disabled:cursor-not-allowed disabled:opacity-50"
+                  disabled={page >= totalPages || loading}
+                  onClick={() => setPage((current) => current + 1)}
+                  type="button"
+                >
+                  Next
+                </button>
+              </div>
             </div>
           </div>
         )}
