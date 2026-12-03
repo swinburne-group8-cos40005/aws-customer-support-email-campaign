@@ -14,6 +14,10 @@ Parameters:
   ArtifactKey:
     Type: String
     Description: S3 key of the packaged backend Lambda bundle
+  ServiceVersion:
+    Type: String
+    Default: unknown
+    Description: Release tag reported by GET /v1/health (set by deploy-dev.sh)
   Handler:
     Type: String
     Default: create-campaign.handler
@@ -266,6 +270,73 @@ Resources:
       Principal: apigateway.amazonaws.com
       SourceArn: !Sub
         - "arn:aws:execute-api:${Region}:${AccountId}:${ApiId}/*/POST/v1/public/unsubscribe"
+        - Region: !Ref AWS::Region
+          AccountId: !Ref AWS::AccountId
+          ApiId: !Ref HttpApi
+
+  # Liveness probe for the post-deploy smoke test. It stays outside the VPC on
+  # purpose: the dev database is stopped between sessions, and a DB probe would
+  # mark the API unhealthy while it is only idle.
+  HealthLambdaRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub csep-health-lambda-role-${EnvironmentName}
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole
+
+  HealthFunction:
+    Type: AWS::Lambda::Function
+    Properties:
+      FunctionName: !Sub csep-health-${EnvironmentName}
+      Runtime: nodejs24.x
+      Handler: health.handler
+      MemorySize: 128
+      Timeout: 5
+      Architectures: [arm64]
+      Role: !GetAtt HealthLambdaRole.Arn
+      Code:
+        S3Bucket:
+          Fn::ImportValue: csep-artifact-CodeBucketName
+        S3Key: !Ref ArtifactKey
+      Environment:
+        Variables:
+          ENVIRONMENT_NAME: !Ref EnvironmentName
+          SERVICE_VERSION: !Ref ServiceVersion
+
+  HealthIntegration:
+    Type: AWS::ApiGatewayV2::Integration
+    Properties:
+      ApiId: !Ref HttpApi
+      IntegrationType: AWS_PROXY
+      IntegrationUri: !Sub
+        - "arn:aws:apigateway:${Region}:lambda:path/2015-03-31/functions/${FunctionArn}/invocations"
+        - Region: !Ref AWS::Region
+          FunctionArn: !GetAtt HealthFunction.Arn
+      PayloadFormatVersion: "2.0"
+
+  HealthRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref HttpApi
+      RouteKey: "GET /v1/health"
+      AuthorizationType: NONE
+      Target: !Sub "integrations/${HealthIntegration}"
+
+  HealthInvokePermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !Ref HealthFunction
+      Action: lambda:InvokeFunction
+      Principal: apigateway.amazonaws.com
+      SourceArn: !Sub
+        - "arn:aws:execute-api:${Region}:${AccountId}:${ApiId}/*/GET/v1/health"
         - Region: !Ref AWS::Region
           AccountId: !Ref AWS::AccountId
           ApiId: !Ref HttpApi
@@ -2341,6 +2412,9 @@ Outputs:
     Value: !GetAtt HttpApi.ApiEndpoint
     Export:
       Name: csep-api-ApiEndpoint
+  HealthEndpoint:
+    Description: Unauthenticated liveness endpoint used by the post-deploy smoke test
+    Value: !Sub "${HttpApi.ApiEndpoint}/v1/health"
   # Single runtime-config object for the SPA: read via DescribeStacks
   # at boot instead of assembling separate exports. Fn::ImportValue
   # values feed the Fn::Sub map because Fn::Sub cannot resolve import

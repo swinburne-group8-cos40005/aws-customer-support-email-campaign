@@ -20,6 +20,7 @@
 #   ENABLE_VPC_ENDPOINTS=false               skip csep-vpc-endpoints (#103)
 #   VPC_ENDPOINT_SUBNET_IDS=subnet-a,...     override subnets for Interface Endpoints
 #   WORKER_ARTIFACT_KEY=worker.zip           csep-api Worker Lambda bundle (#100)
+#   SERVICE_VERSION=v2026.12.03-abc1234      reported by GET /v1/health (#117)
 #   SES_VERIFIED_DOMAIN=emailsupport.id.vn   csep-api Worker sender domain (optional)
 #   SES_FROM_EMAIL=noreply@emailsupport.id.vn csep-api Worker sender address (optional)
 #
@@ -289,6 +290,10 @@ if [ -n "${ARTIFACT_KEY:-}" ] && [ -n "${DISPATCHER_ARTIFACT_KEY:-}" ]; then
         API_PARAMS+=("WorkerArtifactKey=${WORKER_ARTIFACT_KEY}")
     elif [ -n "${WORKER_ARTIFACT_KEY:-}" ]; then
         echo "WORKER_ARTIFACT_KEY is set but ${API_TEMPLATE} has no WorkerArtifactKey parameter; ignoring it."
+    fi
+
+    if template_has_parameter "$API_TEMPLATE" "ServiceVersion"; then
+        API_PARAMS+=("ServiceVersion=${SERVICE_VERSION:-unknown}")
     fi
 
     if template_has_parameter "$API_TEMPLATE" "SesVerifiedDomain"; then
