@@ -4,6 +4,7 @@ import { CampaignStatsContent } from "@/components/stats/CampaignStatsPanel"
 import { ErrorState } from "@/components/stats/ErrorState"
 import { StatusPill } from "@/components/stats/StatusPill"
 import { Button } from "@/components/ui/Button"
+import { CopyButton } from "@/components/ui/CopyButton"
 import { Icon } from "@/components/ui/Icon"
 import { useToast } from "@/components/ui/Toast"
 import { useApiResource } from "@/hooks/useApiResource"
@@ -115,9 +116,12 @@ export function CampaignDetailPanel({
             </h2>
             {detail && <StatusPill status={detail.status} />}
           </div>
-          <p className="mt-1 truncate text-[11px] font-mono text-[#625E6B]">
-            ID: {campaignId}
-          </p>
+          <div className="mt-1 flex items-center gap-1">
+            <p className="min-w-0 truncate text-[11px] font-mono text-[#625E6B]">
+              ID: {campaignId}
+            </p>
+            <CopyButton label="Campaign ID" size={12} value={campaignId} />
+          </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">

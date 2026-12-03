@@ -2,6 +2,7 @@ import { useCallback, useState, type FormEvent } from "react"
 import { CustomerPreferencesPanel } from "@/components/audience/CustomerPreferencesPanel"
 import { CustomerEditorModal } from "@/components/customers/CustomerEditorModal"
 import { Button } from "@/components/ui/Button"
+import { CopyButton } from "@/components/ui/CopyButton"
 import { EmptyState } from "@/components/ui/EmptyState"
 import { Icon } from "@/components/ui/Icon"
 import { Modal } from "@/components/ui/Modal"
@@ -230,12 +231,22 @@ export function CustomersPage() {
                         <p className="text-sm font-semibold text-[#33313E]">
                           {customer.firstName || "—"}
                         </p>
-                        <p className="mt-0.5 text-xs text-[#625E6B]">
-                          {customer.email}
-                        </p>
-                        <p className="mt-1 font-mono text-[10px] text-[#8A8694]">
-                          {customer.customerId}
-                        </p>
+                        <div className="mt-0.5 flex items-center gap-1">
+                          <p className="min-w-0 truncate text-xs text-[#625E6B]">
+                            {customer.email}
+                          </p>
+                          <CopyButton label="Email" value={customer.email} />
+                        </div>
+                        <div className="mt-1 flex items-center gap-1">
+                          <p className="min-w-0 truncate font-mono text-[10px] text-[#8A8694]">
+                            {customer.customerId}
+                          </p>
+                          <CopyButton
+                            label="Customer ID"
+                            size={12}
+                            value={customer.customerId}
+                          />
+                        </div>
                       </td>
                       <td className="px-4 py-4">
                         {attributes.length > 0 ? (
