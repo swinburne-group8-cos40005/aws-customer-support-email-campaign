@@ -1,9 +1,10 @@
-import { useEffect, useState } from "react"
+import { useCallback, useEffect, useState } from "react"
 import { AppShell } from "@/components/layout/AppShell"
 import { SectionHeader } from "@/components/layout/SectionHeader"
 import { defaultWorkspaceSettings } from "@/data/defaultSettings"
 import { pageTitles } from "@/data/pageTitles"
 import { useCampaignDraft } from "@/hooks/useCampaignDraft"
+import { useHashNavigation } from "@/hooks/useHashNavigation"
 import { type CampaignStatus } from "@/lib/api"
 import { AudiencePage } from "@/pages/AudiencePage"
 import { AuditLogsPage } from "@/pages/AuditLogsPage"
@@ -24,7 +25,7 @@ export function Workspace({
   onLogout: () => void
   onToggleTheme: () => void
 }) {
-  const [view, setView] = useState<AppView>("overview")
+  const { view, navigate } = useHashNavigation()
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
   const [campaignMode, setCampaignMode] = useState<CampaignPageMode>("list")
   const [campaignStatusFilter, setCampaignStatusFilter] = useState<
@@ -63,13 +64,19 @@ export function Workspace({
     }
   }
 
-  const handleViewChange = (nextView: AppView) => {
-    setView(nextView)
-    if (nextView === "campaign") {
-      setCampaignMode("list")
-      setCampaignStatusFilter("")
-    }
-  }
+  // Sidebar navigation always opens the campaign list; programmatic flows
+  // (new draft, use template) set the wizard mode before navigating and rely on
+  // the hash listener not to touch that mode.
+  const handleViewChange = useCallback(
+    (nextView: AppView) => {
+      if (nextView === "campaign") {
+        setCampaignMode("list")
+        setCampaignStatusFilter("")
+      }
+      navigate(nextView)
+    },
+    [navigate],
+  )
 
   return (
     <AppShell
@@ -87,10 +94,10 @@ export function Workspace({
           draft={draft}
           initialStatusFilter={campaignStatusFilter}
           mode={campaignMode}
-          onManageTemplates={() => setView("templates")}
+          onManageTemplates={() => navigate("templates")}
           onModeChange={setCampaignMode}
           onOpenMenu={() => setMobileMenuOpen(true)}
-          onOpenSettings={() => setView("settings")}
+          onOpenSettings={() => navigate("settings")}
           onToggleTheme={onToggleTheme}
           settings={workspaceSettings}
         />
@@ -105,7 +112,7 @@ export function Workspace({
                   ? "Campaigns"
                   : "Postly"
             }
-            onBack={() => setView("overview")}
+            onBack={() => navigate("overview")}
             onOpenMenu={() => setMobileMenuOpen(true)}
             onToggleTheme={onToggleTheme}
             title={
@@ -117,12 +124,12 @@ export function Workspace({
               onCreate={() => {
                 draft.startNewDraft()
                 setCampaignMode("wizard")
-                setView("campaign")
+                navigate("campaign")
               }}
               onFilterStatus={(status) => {
                 setCampaignStatusFilter(status)
                 setCampaignMode("list")
-                setView("campaign")
+                navigate("campaign")
               }}
             />
           )}
@@ -132,10 +139,10 @@ export function Workspace({
               draft={draft}
               initialStatusFilter={campaignStatusFilter}
               mode={campaignMode}
-              onManageTemplates={() => setView("templates")}
+              onManageTemplates={() => navigate("templates")}
               onModeChange={setCampaignMode}
               onOpenMenu={() => setMobileMenuOpen(true)}
-              onOpenSettings={() => setView("settings")}
+              onOpenSettings={() => navigate("settings")}
               onToggleTheme={onToggleTheme}
               settings={workspaceSettings}
             />
@@ -151,7 +158,7 @@ export function Workspace({
               onUseTemplate={(templateId) => {
                 draft.startNewDraft(templateId)
                 setCampaignMode("wizard")
-                setView("campaign")
+                navigate("campaign")
               }}
               selected={draft.templateId}
               templates={draft.templates}
