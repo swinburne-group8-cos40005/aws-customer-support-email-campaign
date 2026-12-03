@@ -21,6 +21,32 @@
   button {
     cursor: pointer;
   }
+
+  :focus-visible {
+    outline: 2px solid #dc2626;
+    outline-offset: 2px;
+  }
+
+  .theme-dark :focus-visible {
+    outline-color: #fca5a5;
+  }
+
+  /* Respect the OS "reduce motion" setting for every transition/animation. */
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
+}
+
+.theme-dark body {
+  background-color: #111119;
+  color: #efedf5;
 }
 
 @layer components {
