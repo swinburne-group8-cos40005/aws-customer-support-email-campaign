@@ -1,5 +1,7 @@
 import { type ReactNode } from "react"
 import { Sidebar } from "@/components/layout/Sidebar"
+import { CommandPalette } from "@/components/ui/CommandPalette"
+import { useCommandPalette } from "@/hooks/useCommandPalette"
 import { type AppView, type WorkspaceSettings } from "@/types"
 
 /** Themed page frame with fixed sidebar on desktop and drawer on mobile. */
@@ -22,6 +24,8 @@ export function AppShell({
   mobileMenuOpen?: boolean
   onCloseMobileMenu?: () => void
 }) {
+  const { open, setOpen, close } = useCommandPalette()
+
   return (
     <div
       className={`${
@@ -38,6 +42,7 @@ export function AppShell({
         mobileOpen={mobileMenuOpen}
         onCloseMobile={onCloseMobileMenu}
         onLogout={onLogout}
+        onOpenCommandPalette={() => setOpen(true)}
         onViewChange={onViewChange}
         view={view}
         workspaceSettings={workspaceSettings}
@@ -45,6 +50,12 @@ export function AppShell({
       <div className="outline-none" id="main-content" tabIndex={-1}>
         {children}
       </div>
+      <CommandPalette
+        onClose={close}
+        onNavigate={onViewChange}
+        open={open}
+        view={view}
+      />
     </div>
   )
 }
