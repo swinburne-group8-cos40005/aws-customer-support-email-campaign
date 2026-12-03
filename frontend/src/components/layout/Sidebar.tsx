@@ -4,6 +4,7 @@ import { Logo } from "@/components/ui/Logo"
 import { navItems } from "@/data/navItems"
 import { getSessionUser } from "@/lib/auth"
 import { type AppView, type WorkspaceSettings } from "@/types"
+import { commandPaletteShortcutLabel } from "@/utils/platform"
 
 function computeInitials(displayName: string): string {
   const parts = displayName
@@ -36,11 +37,7 @@ export function Sidebar({
     sessionUser.email ||
     "Signed-in user"
   const initials = computeInitials(displayName)
-  const shortcutLabel =
-    typeof navigator !== "undefined" &&
-    /Mac|iPhone|iPad|iPod/.test(navigator.platform)
-      ? "⌘K"
-      : "Ctrl K"
+  const shortcutLabel = commandPaletteShortcutLabel()
 
   useEffect(() => {
     if (!mobileOpen) return

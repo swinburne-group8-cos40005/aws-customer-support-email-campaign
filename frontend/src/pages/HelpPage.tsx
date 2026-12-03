@@ -1,6 +1,7 @@
 import { useState } from "react"
 import { Button } from "@/components/ui/Button"
 import { Icon } from "@/components/ui/Icon"
+import { isMacLike } from "@/utils/platform"
 
 export function HelpPage() {
   const topics = [
@@ -9,6 +10,14 @@ export function HelpPage() {
     ["layers", "Design better emails", "Layout and content best practices"],
     ["settings", "Workspace and account", "Team, security, and preferences"],
   ] as const
+  const modifier = isMacLike() ? "⌘" : "Ctrl"
+  const shortcuts = [
+    { keys: [modifier, "K"], label: "Open the command palette" },
+    { keys: ["Esc"], label: "Close a dialog, menu or the command palette" },
+    { keys: ["Tab"], label: "Move between controls inside a dialog" },
+    { keys: ["Shift", "Tab"], label: "Move backwards between dialog controls" },
+    { keys: ["Enter"], label: "Open the selected command" },
+  ]
   const [query, setQuery] = useState("")
   return (
     <main className="mx-auto max-w-[960px] px-5 py-8 sm:px-8 sm:py-10">
@@ -58,6 +67,35 @@ export function HelpPage() {
             </button>
           ))}
       </div>
+      <section className="mt-7 rounded-2xl border border-[#E3E1E7] bg-white p-6">
+        <h2 className="text-base font-semibold text-[#302D37]">
+          Keyboard shortcuts
+        </h2>
+        <p className="mt-1 text-xs text-[#625E6B]">
+          Work through the workspace without leaving the keyboard.
+        </p>
+        <dl className="mt-4 divide-y divide-[#ECEAEF]">
+          {shortcuts.map(({ keys, label }) => (
+            <div
+              className="flex flex-wrap items-center justify-between gap-3 py-3 first:pt-0 last:pb-0"
+              key={label}
+            >
+              <dt className="text-xs text-[#57535F]">{label}</dt>
+              <dd className="flex items-center gap-1">
+                {keys.map((key) => (
+                  <kbd
+                    className="rounded border border-[#E3E1E7] bg-[#F7F6F9] px-1.5 py-0.5 text-[10px] font-semibold text-[#625E6B]"
+                    key={key}
+                  >
+                    {key}
+                  </kbd>
+                ))}
+              </dd>
+            </div>
+          ))}
+        </dl>
+      </section>
+
       <section className="mt-7 rounded-2xl border border-[#E3E1E7] bg-white p-6 sm:flex sm:items-center sm:justify-between">
         <div>
           <h2 className="text-base font-semibold text-[#302D37]">
