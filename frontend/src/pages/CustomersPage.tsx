@@ -4,6 +4,7 @@ import { CustomerEditorModal } from "@/components/customers/CustomerEditorModal"
 import { Button } from "@/components/ui/Button"
 import { Icon } from "@/components/ui/Icon"
 import { PageIntro } from "@/components/ui/PageIntro"
+import { useToast } from "@/components/ui/Toast"
 import { useApiResource } from "@/hooks/useApiResource"
 import {
   campaignApi,
@@ -20,6 +21,7 @@ const PAGE_SIZE = 20
  * and a shortcut into the deliverability preferences panel.
  */
 export function CustomersPage() {
+  const { notify } = useToast()
   const [searchInput, setSearchInput] = useState("")
   const [search, setSearch] = useState("")
   const [page, setPage] = useState(1)
@@ -52,6 +54,7 @@ export function CustomersPage() {
 
   async function handleCreate(body: CreateCustomerBody) {
     const created = await campaignApi.createCustomer(body)
+    notify({ title: "Customer created", description: created.email })
     setSearchInput("")
     setSearch("")
     setPage(1)
@@ -61,15 +64,21 @@ export function CustomersPage() {
 
   async function handleUpdate(id: string, body: UpdateCustomerBody) {
     const updated = await campaignApi.updateCustomer(id, body)
+    notify({ title: "Customer updated", description: updated.email })
     reload()
     return updated
   }
 
   async function handleDelete(id: string) {
+    const target = customers.find((customer) => customer.customerId === id)
     setDeletingId(id)
     setActionError("")
     try {
       await campaignApi.deleteCustomer(id)
+      notify({
+        title: "Customer deleted",
+        description: target?.email ?? "The customer was removed.",
+      })
       setConfirmDeleteId(null)
       if (customers.length === 1 && page > 1) {
         setPage(page - 1)

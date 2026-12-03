@@ -5,6 +5,7 @@ import { ErrorState } from "@/components/stats/ErrorState"
 import { StatusPill } from "@/components/stats/StatusPill"
 import { Button } from "@/components/ui/Button"
 import { Icon } from "@/components/ui/Icon"
+import { useToast } from "@/components/ui/Toast"
 import { useApiResource } from "@/hooks/useApiResource"
 import { campaignApi, type Campaign } from "@/lib/api"
 import {
@@ -34,6 +35,7 @@ export function CampaignDetailPanel({
   onMutated: () => void
   onDeleted: () => void
 }) {
+  const { notify } = useToast()
   const [tab, setTab] = useState<DetailTab>("overview")
   const [actionBusy, setActionBusy] = useState(false)
   const [actionError, setActionError] = useState("")
@@ -82,11 +84,15 @@ export function CampaignDetailPanel({
     }
   }
 
-  async function runLifecycleAction(fn: () => Promise<void>) {
+  async function runLifecycleAction(
+    fn: () => Promise<void>,
+    successTitle: string,
+  ) {
     setActionBusy(true)
     setActionError("")
     try {
       await fn()
+      notify({ title: successTitle })
     } catch (err) {
       setActionError(
         err instanceof Error ? err.message : "Could not complete this action.",
@@ -334,7 +340,7 @@ export function CampaignDetailPanel({
                               setScheduleOpen(false)
                               reload()
                               onMutated()
-                            })
+                            }, "Campaign scheduled")
                           }
                         >
                           {actionBusy ? "Scheduling…" : "Confirm schedule"}
@@ -365,7 +371,7 @@ export function CampaignDetailPanel({
                               setConfirmSend(false)
                               reload()
                               onMutated()
-                            })
+                            }, "Campaign queued for sending")
                           }
                         >
                           {actionBusy ? "Dispatching…" : "Confirm send now"}
@@ -397,7 +403,7 @@ export function CampaignDetailPanel({
                                 detail.campaignId,
                               )
                               onDeleted()
-                            })
+                            }, "Draft deleted")
                           }
                         >
                           {actionBusy ? "Deleting…" : "Confirm delete"}
@@ -445,7 +451,7 @@ export function CampaignDetailPanel({
                               setConfirmCancel(false)
                               reload()
                               onMutated()
-                            })
+                            }, "Schedule cancelled")
                           }
                         >
                           {actionBusy ? "Cancelling…" : "Confirm cancel"}

@@ -5,6 +5,7 @@ import { StatusPill } from "@/components/stats/StatusPill"
 import { Button } from "@/components/ui/Button"
 import { Icon } from "@/components/ui/Icon"
 import { PageIntro } from "@/components/ui/PageIntro"
+import { useToast } from "@/components/ui/Toast"
 import { useApiResource } from "@/hooks/useApiResource"
 import { campaignApi, type Campaign, type CampaignStatus } from "@/lib/api"
 import { formatDateTime, formatNumber } from "@/utils/format"
@@ -34,6 +35,7 @@ export function CampaignsListView({
   onNewCampaign: () => void
   onEditDraft: (campaign: Campaign) => void
 }) {
+  const { notify } = useToast()
   const [statusFilter, setStatusFilter] = useState<"" | CampaignStatus>(
     initialStatus,
   )
@@ -80,10 +82,15 @@ export function CampaignsListView({
   }, [campaigns, search])
 
   async function handleDeleteDraft(id: string) {
+    const target = campaigns.find((campaign) => campaign.campaignId === id)
     setRowBusyId(id)
     setActionError("")
     try {
       await campaignApi.deleteCampaign(id)
+      notify({
+        title: "Draft deleted",
+        description: target?.name ?? "The campaign draft was removed.",
+      })
       setConfirmDeleteId(null)
       if (selectedId === id) setSelectedId(null)
       reload()

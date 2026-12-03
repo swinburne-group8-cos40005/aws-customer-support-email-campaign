@@ -3,6 +3,7 @@ import { TemplateEditorModal } from "@/components/templates/TemplateEditorModal"
 import { Button } from "@/components/ui/Button"
 import { Icon } from "@/components/ui/Icon"
 import { PageIntro } from "@/components/ui/PageIntro"
+import { useToast } from "@/components/ui/Toast"
 import {
   type ApiTemplate,
   type CreateTemplateBody,
@@ -32,6 +33,7 @@ export function TemplatesPage({
   onUpdate: (id: string, body: UpdateTemplateBody) => Promise<ApiTemplate>
   onDelete: (id: string) => Promise<void>
 }) {
+  const { notify } = useToast()
   const [search, setSearch] = useState("")
   const [editorTarget, setEditorTarget] = useState<
     "new" | ApiTemplate | null
@@ -54,6 +56,7 @@ export function TemplatesPage({
     setActionError("")
     try {
       await onDelete(id)
+      notify({ title: "Template deleted" })
       setConfirmDeleteId(null)
     } catch (cause) {
       setActionError(
@@ -65,6 +68,21 @@ export function TemplatesPage({
     } finally {
       setDeletingId(null)
     }
+  }
+
+  async function handleCreate(body: CreateTemplateBody): Promise<ApiTemplate> {
+    const created = await onCreate(body)
+    notify({ title: "Template created", description: created.name })
+    return created
+  }
+
+  async function handleUpdate(
+    id: string,
+    body: UpdateTemplateBody,
+  ): Promise<ApiTemplate> {
+    const updated = await onUpdate(id, body)
+    notify({ title: "Template updated", description: updated.name })
+    return updated
   }
 
   return (
@@ -265,8 +283,8 @@ export function TemplatesPage({
       {editorTarget !== null && (
         <TemplateEditorModal
           onClose={() => setEditorTarget(null)}
-          onCreate={onCreate}
-          onUpdate={onUpdate}
+          onCreate={handleCreate}
+          onUpdate={handleUpdate}
           template={editorTarget === "new" ? null : editorTarget}
         />
       )}

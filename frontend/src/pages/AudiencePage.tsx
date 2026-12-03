@@ -6,6 +6,7 @@ import { AddSegmentButton } from "@/components/ui/AddSegmentButton"
 import { Button } from "@/components/ui/Button"
 import { Icon } from "@/components/ui/Icon"
 import { PageIntro } from "@/components/ui/PageIntro"
+import { useToast } from "@/components/ui/Toast"
 import {
   campaignApi,
   type ApiSegment,
@@ -27,6 +28,7 @@ export function AudiencePage({
   onReload: () => Promise<void>
   onCreateSegment: (body: CreateSegmentBody) => Promise<ApiSegment>
 }) {
+  const { notify } = useToast()
   const [search, setSearch] = useState("")
   const [previews, setPreviews] = useState<Record<string, SegmentPreview>>({})
   const [previewLoadingId, setPreviewLoadingId] = useState<string | null>(null)
@@ -61,7 +63,8 @@ export function AudiencePage({
   }
 
   async function updateSegment(id: string, body: UpdateSegmentBody) {
-    await campaignApi.updateSegment(id, body)
+    const updated = await campaignApi.updateSegment(id, body)
+    notify({ title: "Segment updated", description: updated.name })
     setPreviews((current) => {
       const next = { ...current }
       delete next[id]
@@ -70,11 +73,22 @@ export function AudiencePage({
     await onReload()
   }
 
+  async function createSegment(body: CreateSegmentBody): Promise<ApiSegment> {
+    const created = await onCreateSegment(body)
+    notify({ title: "Segment created", description: created.name })
+    return created
+  }
+
   async function deleteSegment(id: string) {
+    const target = segments.find((segment) => segment.segmentId === id)
     setDeletingId(id)
     setActionError("")
     try {
       await campaignApi.deleteSegment(id)
+      notify({
+        title: "Segment deleted",
+        description: target?.name ?? "The segment was removed.",
+      })
       setConfirmDeleteId(null)
       setPreviews((current) => {
         const next = { ...current }
@@ -117,7 +131,7 @@ export function AudiencePage({
             </p>
           </div>
           <div className="mt-3 flex flex-wrap items-center gap-3 sm:mt-0">
-            <AddSegmentButton onCreate={onCreateSegment} />
+            <AddSegmentButton onCreate={createSegment} />
             <div className="relative">
               <span className="absolute left-3 top-1/2 -translate-y-1/2 text-[#625E6B]">
                 <Icon name="search" size={15} />
