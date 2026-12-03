@@ -20,6 +20,7 @@ export function Sidebar({
   workspaceSettings,
   mobileOpen = false,
   onCloseMobile,
+  onOpenCommandPalette,
 }: {
   onLogout: () => void
   view: AppView
@@ -27,6 +28,7 @@ export function Sidebar({
   workspaceSettings: WorkspaceSettings
   mobileOpen?: boolean
   onCloseMobile?: () => void
+  onOpenCommandPalette?: () => void
 }) {
   const sessionUser = getSessionUser()
   const displayName =
@@ -34,6 +36,11 @@ export function Sidebar({
     sessionUser.email ||
     "Signed-in user"
   const initials = computeInitials(displayName)
+  const shortcutLabel =
+    typeof navigator !== "undefined" &&
+    /Mac|iPhone|iPad|iPod/.test(navigator.platform)
+      ? "⌘K"
+      : "Ctrl K"
 
   useEffect(() => {
     if (!mobileOpen) return
@@ -65,7 +72,24 @@ export function Sidebar({
         )}
       </div>
 
-      <nav className="mt-9 space-y-1">
+      {onOpenCommandPalette && (
+        <button
+          className="mt-6 flex h-9 w-full items-center gap-2 rounded-[10px] border border-[#E3E2EA] bg-[#F7F6F9] px-3 text-[12px] font-medium text-[#777382] transition hover:border-[#CAC7D5] hover:bg-white"
+          onClick={() => {
+            onOpenCommandPalette()
+            onCloseMobile?.()
+          }}
+          type="button"
+        >
+          <Icon name="search" size={15} />
+          <span className="flex-1 text-left">Search</span>
+          <kbd className="rounded border border-[#E3E1E7] bg-white px-1.5 py-0.5 text-[10px] font-semibold text-[#8A8694]">
+            {shortcutLabel}
+          </kbd>
+        </button>
+      )}
+
+      <nav className="mt-4 space-y-1">
         {navItems.map((item) => (
           <button
             aria-current={item.view === view ? "page" : undefined}

@@ -36,6 +36,7 @@ export function Modal({
   closeDisabled = false,
   maxWidth = "lg",
   className = "",
+  initialFocus,
 }: {
   children: ReactNode
   onClose: () => void
@@ -46,19 +47,26 @@ export function Modal({
   maxWidth?: "sm" | "md" | "lg" | "xl" | "2xl" | "4xl"
   /** Panel classes (padding, radius, overflow, layout). */
   className?: string
+  /**
+   * Element to focus instead of the panel on open (for example a search
+   * input). Returned lazily so the element only needs to exist once mounted.
+   */
+  initialFocus?: () => HTMLElement | null
 }) {
   const panelRef = useRef<HTMLElement>(null)
   const onCloseRef = useRef(onClose)
   const closeDisabledRef = useRef(closeDisabled)
+  const initialFocusRef = useRef(initialFocus)
   onCloseRef.current = onClose
   closeDisabledRef.current = closeDisabled
+  initialFocusRef.current = initialFocus
 
   useEffect(() => {
     const panel = panelRef.current
     const previousActive = document.activeElement as HTMLElement | null
     const previousOverflow = document.body.style.overflow
     document.body.style.overflow = "hidden"
-    panel?.focus()
+    ;(initialFocusRef.current?.() ?? panel)?.focus()
 
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape" && !closeDisabledRef.current) {
