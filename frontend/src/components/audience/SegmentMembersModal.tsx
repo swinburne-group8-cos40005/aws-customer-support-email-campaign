@@ -1,7 +1,9 @@
 import { useEffect, useState } from "react"
 import { Button } from "@/components/ui/Button"
+import { EmptyState } from "@/components/ui/EmptyState"
 import { Icon } from "@/components/ui/Icon"
 import { Modal } from "@/components/ui/Modal"
+import { ListSkeleton } from "@/components/ui/Skeleton"
 import { campaignApi, type ApiCustomer, type ApiSegment } from "@/lib/api"
 
 const PAGE_SIZE = 10
@@ -237,15 +239,25 @@ export function SegmentMembersModal({
           )}
 
           {loading ? (
-            <p className="py-8 text-center text-sm text-[#625E6B]">
-              Loading customers…
-            </p>
+            <div>
+              <p className="sr-only">Loading customers…</p>
+              <ListSkeleton rows={4} />
+            </div>
           ) : (tab === "members" ? members : customers).length === 0 ? (
-            <p className="py-8 text-center text-sm text-[#625E6B]">
-              {tab === "members"
-                ? "No customers in this segment yet."
-                : "No customers match this search."}
-            </p>
+            <EmptyState
+              compact
+              description={
+                tab === "members"
+                  ? "Use the Add customers tab to attach people to this segment."
+                  : "Try a different email or name."
+              }
+              icon={tab === "members" ? "users" : "search"}
+              title={
+                tab === "members"
+                  ? "No customers in this segment yet."
+                  : "No customers match this search."
+              }
+            />
           ) : (
             <ul className="mt-3 divide-y divide-[#ECEAEF]">
               {(tab === "members" ? members : customers).map((customer) => (

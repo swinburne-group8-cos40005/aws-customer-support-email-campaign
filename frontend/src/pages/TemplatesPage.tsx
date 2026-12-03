@@ -1,8 +1,10 @@
 import { useState } from "react"
 import { TemplateEditorModal } from "@/components/templates/TemplateEditorModal"
 import { Button } from "@/components/ui/Button"
+import { EmptyState } from "@/components/ui/EmptyState"
 import { Icon } from "@/components/ui/Icon"
 import { PageIntro } from "@/components/ui/PageIntro"
+import { CardGridSkeleton } from "@/components/ui/Skeleton"
 import { useToast } from "@/components/ui/Toast"
 import {
   type ApiTemplate,
@@ -150,7 +152,10 @@ export function TemplatesPage({
       )}
 
       {loading && templates.length === 0 ? (
-        <p className="mt-8 text-sm text-[#625E6B]">Loading templates…</p>
+        <div>
+          <p className="sr-only">Loading templates…</p>
+          <CardGridSkeleton />
+        </div>
       ) : visible.length > 0 ? (
         <div className="mt-6 grid gap-5 sm:grid-cols-2 xl:grid-cols-3">
           {visible.map((template) => {
@@ -273,11 +278,31 @@ export function TemplatesPage({
           })}
         </div>
       ) : (
-        <p className="mt-6 text-sm text-[#625E6B]">
-          {templates.length === 0
-            ? "No templates are available yet. Create one to get started."
-            : "No templates match your search."}
-        </p>
+        <EmptyState
+          action={
+            templates.length === 0 ? (
+              <Button
+                onClick={() => {
+                  setActionError("")
+                  setEditorTarget("new")
+                }}
+              >
+                <Icon name="plus" size={15} /> Create your first template
+              </Button>
+            ) : undefined
+          }
+          description={
+            templates.length === 0
+              ? "Write an HTML and/or plain-text email once, then reuse it in every campaign."
+              : "Try a different name or subject line."
+          }
+          icon={templates.length === 0 ? "layers" : "search"}
+          title={
+            templates.length === 0
+              ? "No templates yet"
+              : "No templates match this search"
+          }
+        />
       )}
 
       {editorTarget !== null && (

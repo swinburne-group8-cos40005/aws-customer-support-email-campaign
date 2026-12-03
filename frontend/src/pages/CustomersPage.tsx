@@ -2,9 +2,11 @@ import { useCallback, useState, type FormEvent } from "react"
 import { CustomerPreferencesPanel } from "@/components/audience/CustomerPreferencesPanel"
 import { CustomerEditorModal } from "@/components/customers/CustomerEditorModal"
 import { Button } from "@/components/ui/Button"
+import { EmptyState } from "@/components/ui/EmptyState"
 import { Icon } from "@/components/ui/Icon"
 import { Modal } from "@/components/ui/Modal"
 import { PageIntro } from "@/components/ui/PageIntro"
+import { ListSkeleton } from "@/components/ui/Skeleton"
 import { useToast } from "@/components/ui/Toast"
 import { useApiResource } from "@/hooks/useApiResource"
 import {
@@ -165,21 +167,32 @@ export function CustomersPage() {
 
       <section className="mt-6 overflow-hidden rounded-2xl border border-[#E3E1E7] bg-white">
         {loading && customers.length === 0 ? (
-          <p className="p-6 text-sm text-[#625E6B]">Loading customers…</p>
-        ) : customers.length === 0 ? (
-          <div className="p-8 text-center">
-            <span className="mx-auto flex size-11 items-center justify-center rounded-xl bg-[#FEE2E2] text-[#B91C1C]">
-              <Icon name="users" size={20} />
-            </span>
-            <p className="mt-3 text-sm font-semibold text-[#302D37]">
-              {search ? "No customers match this search." : "No customers yet."}
-            </p>
-            <p className="mt-1 text-xs text-[#625E6B]">
-              {search
-                ? "Try a different email or first name."
-                : "Create the first customer, then add them to a segment."}
-            </p>
+          <div>
+            <p className="sr-only">Loading customers…</p>
+            <ListSkeleton rows={6} />
           </div>
+        ) : customers.length === 0 ? (
+          <EmptyState
+            action={
+              search ? undefined : (
+                <Button
+                  onClick={() => {
+                    setActionError("")
+                    setEditorTarget("new")
+                  }}
+                >
+                  <Icon name="plus" size={15} /> Create your first customer
+                </Button>
+              )
+            }
+            description={
+              search
+                ? "Try a different email or first name."
+                : "Create the first customer, then add them to a segment."
+            }
+            icon={search ? "search" : "users"}
+            title={search ? "No customers match this search" : "No customers yet"}
+          />
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full min-w-[760px] text-left text-xs">
