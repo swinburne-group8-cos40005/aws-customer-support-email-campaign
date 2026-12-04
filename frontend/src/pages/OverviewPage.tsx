@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/Button"
 import { EmptyState } from "@/components/ui/EmptyState"
 import { Icon } from "@/components/ui/Icon"
 import { PageIntro } from "@/components/ui/PageIntro"
+import { useAutoRefresh } from "@/hooks/useAutoRefresh"
 import { useStatsOverview } from "@/hooks/useStats"
 import { formatDateTime, formatNumber, formatRate } from "@/utils/format"
 
@@ -32,20 +33,33 @@ export function OverviewPage({
   onCreate: () => void
   onFilterStatus?: (status: CampaignStatus) => void
 }) {
-  const { data, error, loading, reload } = useStatsOverview(RECENT_CAMPAIGN_LIMIT)
+  const { data, error, loading, reload } = useStatsOverview(
+    RECENT_CAMPAIGN_LIMIT,
+  )
   const [selectedId, setSelectedId] = useState<string | null>(null)
+
+  useAutoRefresh(reload)
 
   return (
     <main className="mx-auto max-w-[1060px] px-5 py-8 sm:px-8 sm:py-10">
       <PageIntro
         action={
-          <div className="flex gap-2">
-            <Button onClick={reload} variant="secondary">
-              <Icon name="refresh" size={15} /> Refresh
-            </Button>
-            <Button onClick={onCreate}>
-              <Icon name="plus" size={16} /> Create campaign
-            </Button>
+          <div className="flex flex-col items-start gap-2 sm:items-end">
+            <div className="flex gap-2">
+              <Button onClick={reload} variant="secondary">
+                <Icon name="refresh" size={15} /> Refresh
+              </Button>
+              <Button onClick={onCreate}>
+                <Icon name="plus" size={16} /> Create campaign
+              </Button>
+            </div>
+            <p className="text-[11px] text-[#625E6B]">
+              {loading && data
+                ? "Refreshing…"
+                : data
+                  ? `Updated ${formatDateTime(data.generatedAt)} · auto-refreshes every minute`
+                  : "Auto-refreshes every minute"}
+            </p>
           </div>
         }
         description="Delivery results, bounce and complaint rates across your campaigns, straight from your sending data."
@@ -99,8 +113,14 @@ function Dashboard({
   onFilterStatus?: (status: CampaignStatus) => void
   refreshError: string | null
 }) {
-  const { totals, rates, alerts, thresholds, campaignsByStatus, recentCampaigns } =
-    data
+  const {
+    totals,
+    rates,
+    alerts,
+    thresholds,
+    campaignsByStatus,
+    recentCampaigns,
+  } = data
 
   return (
     <>
@@ -172,17 +192,13 @@ function Dashboard({
       </section>
 
       <section className="mt-6 overflow-hidden rounded-2xl border border-[#E3E1E7] bg-white">
-        <div className="flex items-center justify-between border-b border-[#ECEAEF] px-5 py-4 sm:px-6">
-          <div>
-            <h2 className="text-sm font-semibold text-[#302D37]">
-              Recent campaigns
-            </h2>
-            <p className="mt-1 text-xs text-[#625E6B]">
-              Select a campaign for its statistics, status history, and delivery logs
-            </p>
-          </div>
-          <p className="hidden text-[11px] text-[#625E6B] sm:block">
-            Updated {formatDateTime(data.generatedAt)}
+        <div className="border-b border-[#ECEAEF] px-5 py-4 sm:px-6">
+          <h2 className="text-sm font-semibold text-[#302D37]">
+            Recent campaigns
+          </h2>
+          <p className="mt-1 text-xs text-[#625E6B]">
+            Select a campaign for its statistics, status history, and delivery
+            logs
           </p>
         </div>
 
