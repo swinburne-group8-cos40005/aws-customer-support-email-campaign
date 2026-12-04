@@ -8,6 +8,7 @@ import { CopyButton } from "@/components/ui/CopyButton"
 import { EmptyState } from "@/components/ui/EmptyState"
 import { Icon } from "@/components/ui/Icon"
 import { PageIntro } from "@/components/ui/PageIntro"
+import { SearchInput } from "@/components/ui/SearchInput"
 import { ListSkeleton } from "@/components/ui/Skeleton"
 import { useToast } from "@/components/ui/Toast"
 import {
@@ -135,18 +136,14 @@ export function AudiencePage({
           </div>
           <div className="mt-3 flex flex-wrap items-center gap-3 sm:mt-0">
             <AddSegmentButton onCreate={createSegment} />
-            <div className="relative">
-              <span className="absolute left-3 top-1/2 -translate-y-1/2 text-[#625E6B]">
-                <Icon name="search" size={15} />
-              </span>
-              <input
-                aria-label="Search segments"
-                className="h-9 w-full rounded-[9px] border border-[#E1DFE5] bg-white pl-9 pr-3 text-xs outline-none focus:border-[#EF4444] sm:w-[220px]"
-                onChange={(event) => setSearch(event.target.value)}
-                placeholder="Search segments"
-                value={search}
-              />
-            </div>
+            <SearchInput
+              className="w-full sm:w-[220px]"
+              compact
+              label="Search segments"
+              onChange={setSearch}
+              placeholder="Search segments"
+              value={search}
+            />
           </div>
         </div>
 

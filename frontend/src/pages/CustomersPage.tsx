@@ -13,6 +13,7 @@ import { EmptyState } from "@/components/ui/EmptyState"
 import { Icon } from "@/components/ui/Icon"
 import { Modal } from "@/components/ui/Modal"
 import { PageIntro } from "@/components/ui/PageIntro"
+import { SearchInput } from "@/components/ui/SearchInput"
 import { ListSkeleton } from "@/components/ui/Skeleton"
 import { SortButton } from "@/components/ui/SortButton"
 import { useToast } from "@/components/ui/Toast"
@@ -306,18 +307,13 @@ export function CustomersPage() {
         onSubmit={submitSearch}
       >
         <div className="flex w-full max-w-[420px] items-center gap-2">
-          <div className="relative flex-1">
-            <span className="absolute left-3 top-1/2 -translate-y-1/2 text-[#625E6B]">
-              <Icon name="search" size={16} />
-            </span>
-            <input
-              aria-label="Search customers"
-              className="field pl-9"
-              onChange={(event) => setSearchInput(event.target.value)}
-              placeholder="Search by email or first name"
-              value={searchInput}
-            />
-          </div>
+          <SearchInput
+            className="min-w-0 flex-1"
+            label="Search customers"
+            onChange={setSearchInput}
+            placeholder="Search by email or first name"
+            value={searchInput}
+          />
           <Button type="submit" variant="secondary">
             Search
           </Button>

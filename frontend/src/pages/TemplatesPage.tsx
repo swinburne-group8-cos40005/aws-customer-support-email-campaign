@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/Button"
 import { EmptyState } from "@/components/ui/EmptyState"
 import { Icon } from "@/components/ui/Icon"
 import { PageIntro } from "@/components/ui/PageIntro"
+import { SearchInput } from "@/components/ui/SearchInput"
 import { CardGridSkeleton } from "@/components/ui/Skeleton"
 import { useToast } from "@/components/ui/Toast"
 import {
@@ -118,18 +119,13 @@ export function TemplatesPage({
       />
 
       <div className="mt-7 flex flex-wrap items-center justify-between gap-3">
-        <div className="relative w-full max-w-[320px]">
-          <span className="absolute left-3 top-1/2 -translate-y-1/2 text-[#625E6B]">
-            <Icon name="search" size={16} />
-          </span>
-          <input
-            aria-label="Search templates"
-            className="field pl-9"
-            onChange={(event) => setSearch(event.target.value)}
-            placeholder="Search templates"
-            value={search}
-          />
-        </div>
+        <SearchInput
+          className="w-full max-w-[320px]"
+          label="Search templates"
+          onChange={setSearch}
+          placeholder="Search templates"
+          value={search}
+        />
         <p className="text-xs text-[#625E6B]">
           {templates.length} {templates.length === 1 ? "template" : "templates"}
         </p>

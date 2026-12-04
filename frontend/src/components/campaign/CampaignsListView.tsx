@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/Button"
 import { EmptyState } from "@/components/ui/EmptyState"
 import { Icon } from "@/components/ui/Icon"
 import { PageIntro } from "@/components/ui/PageIntro"
+import { SearchInput } from "@/components/ui/SearchInput"
 import { ListSkeleton } from "@/components/ui/Skeleton"
 import { useToast } from "@/components/ui/Toast"
 import { useApiResource } from "@/hooks/useApiResource"
@@ -173,18 +174,14 @@ export function CampaignsListView({
                 ))}
               </select>
             </label>
-            <div className="relative w-full sm:w-[220px]">
-              <span className="absolute left-3 top-1/2 -translate-y-1/2 text-[#625E6B]">
-                <Icon name="search" size={15} />
-              </span>
-              <input
-                aria-label="Search loaded campaigns"
-                className="h-9 w-full rounded-[9px] border border-[#E1DFE5] bg-white pl-9 pr-3 text-xs outline-none focus:border-[#EF4444]"
-                onChange={(event) => setSearch(event.target.value)}
-                placeholder="Search on current page"
-                value={search}
-              />
-            </div>
+            <SearchInput
+              className="w-full sm:w-[220px]"
+              compact
+              label="Search loaded campaigns"
+              onChange={setSearch}
+              placeholder="Search on current page"
+              value={search}
+            />
           </div>
         </div>
 
