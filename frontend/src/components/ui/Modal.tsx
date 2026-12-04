@@ -1,22 +1,5 @@
 import { useEffect, useRef, type ReactNode } from "react"
-
-const FOCUSABLE_SELECTOR = [
-  "a[href]",
-  "button:not([disabled])",
-  "textarea:not([disabled])",
-  "input:not([disabled])",
-  "select:not([disabled])",
-  "[contenteditable='true']",
-  "[tabindex]:not([tabindex='-1'])",
-].join(",")
-
-function focusableElements(panel: HTMLElement): HTMLElement[] {
-  return Array.from(panel.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).filter(
-    (element) =>
-      !element.hasAttribute("hidden") &&
-      element.getAttribute("aria-hidden") !== "true",
-  )
-}
+import { getFocusableElements } from "@/utils/focus"
 
 /**
  * Shared modal shell used by every dialog in the workspace.
@@ -76,7 +59,7 @@ export function Modal({
       }
 
       if (event.key !== "Tab" || !panel) return
-      const focusable = focusableElements(panel)
+      const focusable = getFocusableElements(panel)
       if (focusable.length === 0) {
         event.preventDefault()
         panel.focus()
