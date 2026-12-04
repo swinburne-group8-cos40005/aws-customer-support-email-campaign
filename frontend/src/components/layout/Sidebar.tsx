@@ -1,9 +1,10 @@
-import { useEffect } from "react"
+import { useEffect, useRef } from "react"
 import { Icon } from "@/components/ui/Icon"
 import { Logo } from "@/components/ui/Logo"
 import { navItems } from "@/data/navItems"
 import { getSessionUser } from "@/lib/auth"
 import { type AppView, type WorkspaceSettings } from "@/types"
+import { getFocusableElements } from "@/utils/focus"
 import { commandPaletteShortcutLabel } from "@/utils/platform"
 
 function computeInitials(displayName: string): string {
@@ -38,15 +39,62 @@ export function Sidebar({
     "Signed-in user"
   const initials = computeInitials(displayName)
   const shortcutLabel = commandPaletteShortcutLabel()
+  const drawerRef = useRef<HTMLElement>(null)
+  const onCloseMobileRef = useRef(onCloseMobile)
+  onCloseMobileRef.current = onCloseMobile
 
   useEffect(() => {
     if (!mobileOpen) return
+    const drawer = drawerRef.current
+    if (!drawer) return
+
+    const previousActive = document.activeElement as HTMLElement | null
+    const previousOverflow = document.body.style.overflow
+    document.body.style.overflow = "hidden"
+
+    const initialFocus =
+      drawer.querySelector<HTMLElement>("[data-drawer-close]") ??
+      getFocusableElements(drawer)[0] ??
+      drawer
+    initialFocus.focus()
+
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onCloseMobile?.()
+      if (event.key === "Escape") {
+        event.preventDefault()
+        onCloseMobileRef.current?.()
+        return
+      }
+
+      if (event.key !== "Tab") return
+      const focusable = getFocusableElements(drawer)
+      if (focusable.length === 0) {
+        event.preventDefault()
+        drawer.focus()
+        return
+      }
+
+      const first = focusable[0]
+      const last = focusable[focusable.length - 1]
+      const active = document.activeElement
+
+      if (event.shiftKey) {
+        if (active === first || !drawer.contains(active)) {
+          event.preventDefault()
+          last?.focus()
+        }
+      } else if (active === last || !drawer.contains(active)) {
+        event.preventDefault()
+        first?.focus()
+      }
     }
+
     document.addEventListener("keydown", handleKeyDown)
-    return () => document.removeEventListener("keydown", handleKeyDown)
-  }, [mobileOpen, onCloseMobile])
+    return () => {
+      document.removeEventListener("keydown", handleKeyDown)
+      document.body.style.overflow = previousOverflow
+      if (previousActive?.isConnected) previousActive.focus()
+    }
+  }, [mobileOpen])
 
   const selectView = (nextView: AppView) => {
     onViewChange(nextView)
@@ -61,6 +109,7 @@ export function Sidebar({
           <button
             aria-label="Close navigation menu"
             className="flex size-8 items-center justify-center rounded-lg text-[#625E6B] hover:bg-[#F3F1F6] lg:hidden"
+            data-drawer-close
             onClick={onCloseMobile}
             type="button"
           >
@@ -184,7 +233,11 @@ export function Sidebar({
             className="fixed inset-0 bg-black/40"
             onClick={onCloseMobile}
           />
-          <aside className="relative z-10 w-[260px] max-w-[82vw] border-r border-[#E8E6ED] bg-white px-4 py-6 shadow-xl">
+          <aside
+            className="relative z-10 w-[260px] max-w-[82vw] border-r border-[#E8E6ED] bg-white px-4 py-6 shadow-xl"
+            ref={drawerRef}
+            tabIndex={-1}
+          >
             {sidebarContent}
           </aside>
         </div>
