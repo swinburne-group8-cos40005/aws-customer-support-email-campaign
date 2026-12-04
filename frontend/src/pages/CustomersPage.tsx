@@ -1,4 +1,10 @@
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react"
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+  type FormEvent,
+} from "react"
 import { CustomerPreferencesPanel } from "@/components/audience/CustomerPreferencesPanel"
 import { CustomerEditorModal } from "@/components/customers/CustomerEditorModal"
 import { Button } from "@/components/ui/Button"
@@ -16,6 +22,7 @@ import {
   campaignApi,
   type ApiCustomer,
   type CreateCustomerBody,
+  type CustomerAttributes,
   type UpdateCustomerBody,
 } from "@/lib/api"
 import { formatDateTime } from "@/utils/format"
@@ -30,6 +37,135 @@ const PAGE_SIZES = [10, 20, 50, 100] as const
 const DEFAULT_PAGE_SIZE = 20
 
 type CustomerSortKey = "customer" | "created"
+
+function CustomerIdentity({ customer }: { customer: ApiCustomer }) {
+  return (
+    <>
+      <p className="text-sm font-semibold text-[#33313E]">
+        {customer.firstName || "—"}
+      </p>
+      <div className="mt-0.5 flex items-center gap-1">
+        <p className="min-w-0 truncate text-xs text-[#625E6B]">
+          {customer.email}
+        </p>
+        <CopyButton label="Email" value={customer.email} />
+      </div>
+      <div className="mt-1 flex items-center gap-1">
+        <p className="min-w-0 truncate font-mono text-[10px] text-[#8A8694]">
+          {customer.customerId}
+        </p>
+        <CopyButton label="Customer ID" size={12} value={customer.customerId} />
+      </div>
+    </>
+  )
+}
+
+function CustomerAttributeChips({
+  attributes,
+}: {
+  attributes: CustomerAttributes
+}) {
+  const entries = Object.entries(attributes)
+
+  if (entries.length === 0) {
+    return <span className="text-[#8A8694]">—</span>
+  }
+
+  return (
+    <div className="flex flex-wrap gap-1.5">
+      {entries.slice(0, 3).map(([key, value]) => (
+        <span
+          className="rounded-full bg-[#F0EFF2] px-2 py-0.5 text-[10px] font-semibold text-[#57535F]"
+          key={key}
+          title={`${key}: ${String(value)}`}
+        >
+          {key}: {String(value)}
+        </span>
+      ))}
+      {entries.length > 3 && (
+        <span className="rounded-full bg-[#F0EFF2] px-2 py-0.5 text-[10px] font-semibold text-[#625E6B]">
+          +{entries.length - 3}
+        </span>
+      )}
+    </div>
+  )
+}
+
+function CustomerActions({
+  customer,
+  isConfirming,
+  isDeleting,
+  align = "end",
+  onEdit,
+  onPreferences,
+  onDeleteRequest,
+  onDeleteCancel,
+  onDeleteConfirm,
+}: {
+  customer: ApiCustomer
+  isConfirming: boolean
+  isDeleting: boolean
+  align?: "start" | "end"
+  onEdit: () => void
+  onPreferences: () => void
+  onDeleteRequest: () => void
+  onDeleteCancel: () => void
+  onDeleteConfirm: () => void
+}) {
+  return (
+    <div
+      className={`flex flex-wrap items-center gap-1.5 ${
+        align === "end" ? "justify-end" : ""
+      }`}
+    >
+      <button
+        className="rounded-lg px-2.5 py-1.5 text-[11px] font-semibold text-[#403D48] hover:bg-[#F3F1F8]"
+        onClick={onEdit}
+        type="button"
+      >
+        <Icon name="edit" size={13} /> Edit
+      </button>
+      <button
+        className="rounded-lg px-2.5 py-1.5 text-[11px] font-semibold text-[#403D48] hover:bg-[#F3F1F8]"
+        onClick={onPreferences}
+        type="button"
+      >
+        <Icon name="shield" size={13} /> Preferences
+      </button>
+
+      {!isConfirming ? (
+        <button
+          aria-label={`Delete ${customer.email}`}
+          className="rounded-lg p-2 text-[#625E6B] hover:bg-[#FEE2E2] hover:text-[#B91C1C]"
+          onClick={onDeleteRequest}
+          title="Delete customer"
+          type="button"
+        >
+          <Icon name="trash" size={14} />
+        </button>
+      ) : (
+        <div className="flex items-center gap-1.5">
+          <button
+            className="rounded-md px-2 py-1 text-[11px] font-semibold text-[#625E6B] hover:bg-[#F0EFF2]"
+            disabled={isDeleting}
+            onClick={onDeleteCancel}
+            type="button"
+          >
+            Cancel
+          </button>
+          <button
+            className="rounded-md bg-[#DC2626] px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-[#B91C1C] disabled:opacity-60"
+            disabled={isDeleting}
+            onClick={onDeleteConfirm}
+            type="button"
+          >
+            {isDeleting ? "Deleting…" : "Confirm"}
+          </button>
+        </div>
+      )}
+    </div>
+  )
+}
 
 /**
  * Customer directory: server-side search, pagination, create/edit/delete,
@@ -63,10 +199,7 @@ export function CustomersPage() {
 
   const load = useCallback(
     (signal: AbortSignal) =>
-      campaignApi.listCustomers(
-        { search, page, limit: pageSize },
-        signal,
-      ),
+      campaignApi.listCustomers({ search, page, limit: pageSize }, signal),
     [search, page, pageSize],
   )
   const { data, error, loading, reload } = useApiResource(load)
@@ -236,178 +369,166 @@ export function CustomersPage() {
                 : "Create the first customer, then add them to a segment."
             }
             icon={search ? "search" : "users"}
-            title={search ? "No customers match this search" : "No customers yet"}
+            title={
+              search ? "No customers match this search" : "No customers yet"
+            }
           />
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[760px] text-left text-xs">
-              <caption className="sr-only">
-                Customers with their attributes and actions
-              </caption>
-              <thead className="border-b border-[#ECEAEF] bg-[#FAF9FB] text-[11px] uppercase tracking-[0.06em] text-[#625E6B]">
-                <tr>
-                  <th
-                    aria-sort={
-                      sortKey === "customer"
-                        ? sortDirection === "asc"
-                          ? "ascending"
-                          : "descending"
-                        : "none"
-                    }
-                    className="px-5 py-3 font-semibold"
-                    scope="col"
-                  >
-                    <SortButton
-                      direction={sortKey === "customer" ? sortDirection : null}
-                      label="Customer"
-                      onClick={() => handleSort("customer")}
-                    />
-                  </th>
-                  <th className="px-4 py-3 font-semibold" scope="col">
-                    Attributes
-                  </th>
-                  <th
-                    aria-sort={
-                      sortKey === "created"
-                        ? sortDirection === "asc"
-                          ? "ascending"
-                          : "descending"
-                        : "none"
-                    }
-                    className="px-4 py-3 font-semibold"
-                    scope="col"
-                  >
-                    <SortButton
-                      direction={sortKey === "created" ? sortDirection : null}
-                      label="Created"
-                      onClick={() => handleSort("created")}
-                    />
-                  </th>
-                  <th
-                    className="px-5 py-3 text-right font-semibold"
-                    scope="col"
-                  >
-                    Actions
-                  </th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[#ECEAEF]">
-                {sortedCustomers.map((customer) => {
-                  const isConfirming = confirmDeleteId === customer.customerId
-                  const isDeleting = deletingId === customer.customerId
-                  const attributes = Object.entries(customer.attributes ?? {})
+          <>
+            <ul
+              aria-label="Customers"
+              className="divide-y divide-[#ECEAEF] sm:hidden"
+            >
+              {sortedCustomers.map((customer) => {
+                const isConfirming = confirmDeleteId === customer.customerId
+                const isDeleting = deletingId === customer.customerId
 
-                  return (
-                    <tr className="align-top" key={customer.customerId}>
-                      <td className="px-5 py-4">
-                        <p className="text-sm font-semibold text-[#33313E]">
-                          {customer.firstName || "—"}
-                        </p>
-                        <div className="mt-0.5 flex items-center gap-1">
-                          <p className="min-w-0 truncate text-xs text-[#625E6B]">
-                            {customer.email}
-                          </p>
-                          <CopyButton label="Email" value={customer.email} />
-                        </div>
-                        <div className="mt-1 flex items-center gap-1">
-                          <p className="min-w-0 truncate font-mono text-[10px] text-[#8A8694]">
-                            {customer.customerId}
-                          </p>
-                          <CopyButton
-                            label="Customer ID"
-                            size={12}
-                            value={customer.customerId}
-                          />
-                        </div>
-                      </td>
-                      <td className="px-4 py-4">
-                        {attributes.length > 0 ? (
-                          <div className="flex max-w-[260px] flex-wrap gap-1.5">
-                            {attributes.slice(0, 3).map(([key, value]) => (
-                              <span
-                                className="rounded-full bg-[#F0EFF2] px-2 py-0.5 text-[10px] font-semibold text-[#57535F]"
-                                key={key}
-                                title={`${key}: ${String(value)}`}
-                              >
-                                {key}: {String(value)}
-                              </span>
-                            ))}
-                            {attributes.length > 3 && (
-                              <span className="rounded-full bg-[#F0EFF2] px-2 py-0.5 text-[10px] font-semibold text-[#625E6B]">
-                                +{attributes.length - 3}
-                              </span>
-                            )}
-                          </div>
-                        ) : (
-                          <span className="text-[#8A8694]">—</span>
-                        )}
-                      </td>
-                      <td className="px-4 py-4 text-[#625E6B]">
+                return (
+                  <li className="px-4 py-4" key={customer.customerId}>
+                    <CustomerIdentity customer={customer} />
+                    <dl className="mt-3 grid grid-cols-[auto_1fr] items-start gap-x-3 gap-y-1.5 text-[11px]">
+                      <dt className="pt-0.5 font-semibold uppercase tracking-[0.06em] text-[#8A8694]">
+                        Attributes
+                      </dt>
+                      <dd>
+                        <CustomerAttributeChips
+                          attributes={customer.attributes ?? {}}
+                        />
+                      </dd>
+                      <dt className="pt-0.5 font-semibold uppercase tracking-[0.06em] text-[#8A8694]">
+                        Created
+                      </dt>
+                      <dd className="pt-0.5 text-[#625E6B]">
                         {formatDateTime(customer.createdAt)}
-                      </td>
-                      <td className="px-5 py-4">
-                        <div className="flex flex-wrap items-center justify-end gap-1.5">
-                          <button
-                            className="rounded-lg px-2.5 py-1.5 text-[11px] font-semibold text-[#403D48] hover:bg-[#F3F1F8]"
-                            onClick={() => {
+                      </dd>
+                    </dl>
+                    <div className="mt-3 border-t border-[#F3F1F8] pt-2">
+                      <CustomerActions
+                        align="start"
+                        customer={customer}
+                        isConfirming={isConfirming}
+                        isDeleting={isDeleting}
+                        onDeleteCancel={() => setConfirmDeleteId(null)}
+                        onDeleteConfirm={() =>
+                          void handleDelete(customer.customerId)
+                        }
+                        onDeleteRequest={() => {
+                          setActionError("")
+                          setConfirmDeleteId(customer.customerId)
+                        }}
+                        onEdit={() => {
+                          setActionError("")
+                          setEditorTarget(customer)
+                        }}
+                        onPreferences={() => setPreferencesTarget(customer)}
+                      />
+                    </div>
+                  </li>
+                )
+              })}
+            </ul>
+
+            <div className="hidden overflow-x-auto sm:block">
+              <table className="w-full min-w-[760px] text-left text-xs">
+                <caption className="sr-only">
+                  Customers with their attributes and actions
+                </caption>
+                <thead className="border-b border-[#ECEAEF] bg-[#FAF9FB] text-[11px] uppercase tracking-[0.06em] text-[#625E6B]">
+                  <tr>
+                    <th
+                      aria-sort={
+                        sortKey === "customer"
+                          ? sortDirection === "asc"
+                            ? "ascending"
+                            : "descending"
+                          : "none"
+                      }
+                      className="px-5 py-3 font-semibold"
+                      scope="col"
+                    >
+                      <SortButton
+                        direction={
+                          sortKey === "customer" ? sortDirection : null
+                        }
+                        label="Customer"
+                        onClick={() => handleSort("customer")}
+                      />
+                    </th>
+                    <th className="px-4 py-3 font-semibold" scope="col">
+                      Attributes
+                    </th>
+                    <th
+                      aria-sort={
+                        sortKey === "created"
+                          ? sortDirection === "asc"
+                            ? "ascending"
+                            : "descending"
+                          : "none"
+                      }
+                      className="px-4 py-3 font-semibold"
+                      scope="col"
+                    >
+                      <SortButton
+                        direction={sortKey === "created" ? sortDirection : null}
+                        label="Created"
+                        onClick={() => handleSort("created")}
+                      />
+                    </th>
+                    <th
+                      className="px-5 py-3 text-right font-semibold"
+                      scope="col"
+                    >
+                      Actions
+                    </th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#ECEAEF]">
+                  {sortedCustomers.map((customer) => {
+                    const isConfirming = confirmDeleteId === customer.customerId
+                    const isDeleting = deletingId === customer.customerId
+
+                    return (
+                      <tr className="align-top" key={customer.customerId}>
+                        <td className="px-5 py-4">
+                          <CustomerIdentity customer={customer} />
+                        </td>
+                        <td className="px-4 py-4">
+                          <div className="max-w-[260px]">
+                            <CustomerAttributeChips
+                              attributes={customer.attributes ?? {}}
+                            />
+                          </div>
+                        </td>
+                        <td className="px-4 py-4 text-[#625E6B]">
+                          {formatDateTime(customer.createdAt)}
+                        </td>
+                        <td className="px-5 py-4">
+                          <CustomerActions
+                            customer={customer}
+                            isConfirming={isConfirming}
+                            isDeleting={isDeleting}
+                            onDeleteCancel={() => setConfirmDeleteId(null)}
+                            onDeleteConfirm={() =>
+                              void handleDelete(customer.customerId)
+                            }
+                            onDeleteRequest={() => {
+                              setActionError("")
+                              setConfirmDeleteId(customer.customerId)
+                            }}
+                            onEdit={() => {
                               setActionError("")
                               setEditorTarget(customer)
                             }}
-                            type="button"
-                          >
-                            <Icon name="edit" size={13} /> Edit
-                          </button>
-                          <button
-                            className="rounded-lg px-2.5 py-1.5 text-[11px] font-semibold text-[#403D48] hover:bg-[#F3F1F8]"
-                            onClick={() => setPreferencesTarget(customer)}
-                            type="button"
-                          >
-                            <Icon name="shield" size={13} /> Preferences
-                          </button>
-
-                          {!isConfirming ? (
-                            <button
-                              aria-label={`Delete ${customer.email}`}
-                              className="rounded-lg p-2 text-[#625E6B] hover:bg-[#FEE2E2] hover:text-[#B91C1C]"
-                              onClick={() => {
-                                setActionError("")
-                                setConfirmDeleteId(customer.customerId)
-                              }}
-                              title="Delete customer"
-                              type="button"
-                            >
-                              <Icon name="trash" size={14} />
-                            </button>
-                          ) : (
-                            <div className="flex items-center gap-1.5">
-                              <button
-                                className="rounded-md px-2 py-1 text-[11px] font-semibold text-[#625E6B] hover:bg-[#F0EFF2]"
-                                disabled={isDeleting}
-                                onClick={() => setConfirmDeleteId(null)}
-                                type="button"
-                              >
-                                Cancel
-                              </button>
-                              <button
-                                className="rounded-md bg-[#DC2626] px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-[#B91C1C] disabled:opacity-60"
-                                disabled={isDeleting}
-                                onClick={() =>
-                                  void handleDelete(customer.customerId)
-                                }
-                                type="button"
-                              >
-                                {isDeleting ? "Deleting…" : "Confirm"}
-                              </button>
-                            </div>
-                          )}
-                        </div>
-                      </td>
-                    </tr>
-                  )
-                })}
-              </tbody>
-            </table>
-          </div>
+                            onPreferences={() => setPreferencesTarget(customer)}
+                          />
+                        </td>
+                      </tr>
+                    )
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </>
         )}
 
         {pagination && totalItems > 0 && (
@@ -419,6 +540,26 @@ export function CustomersPage() {
               </span>
             </p>
             <div className="flex flex-wrap items-center gap-3">
+              <label className="flex items-center gap-1.5 sm:hidden">
+                <span>Sort by</span>
+                <select
+                  aria-label="Sort customers"
+                  className="rounded-md border border-[#E3E2EA] bg-white px-2 py-1 text-xs text-[#33313F]"
+                  onChange={(event) => {
+                    const [key, direction] = event.target.value.split(
+                      ":",
+                    ) as [CustomerSortKey, SortDirection]
+                    setSortKey(key)
+                    setSortDirection(direction)
+                  }}
+                  value={`${sortKey}:${sortDirection}`}
+                >
+                  <option value="created:desc">Newest first</option>
+                  <option value="created:asc">Oldest first</option>
+                  <option value="customer:asc">Name A–Z</option>
+                  <option value="customer:desc">Name Z–A</option>
+                </select>
+              </label>
               <label className="flex items-center gap-1.5">
                 <span>Rows per page</span>
                 <select
@@ -476,31 +617,31 @@ export function CustomersPage() {
           maxWidth="2xl"
           onClose={() => setPreferencesTarget(null)}
         >
-            <div className="flex items-start justify-between gap-4 px-1">
-              <div>
-                <h2
-                  className="text-lg font-semibold text-[#302D37]"
-                  id="customer-preferences-title"
-                >
-                  Deliverability preferences
-                </h2>
-                <p className="mt-1 text-xs text-[#625E6B]">
-                  {preferencesTarget.email}
-                </p>
-              </div>
-              <button
-                aria-label="Close preferences"
-                className="rounded-lg p-1.5 text-[#625E6B] hover:bg-[#F0EFF2]"
-                onClick={() => setPreferencesTarget(null)}
-                type="button"
+          <div className="flex items-start justify-between gap-4 px-1">
+            <div>
+              <h2
+                className="text-lg font-semibold text-[#302D37]"
+                id="customer-preferences-title"
               >
-                <Icon name="x" size={16} />
-              </button>
+                Deliverability preferences
+              </h2>
+              <p className="mt-1 text-xs text-[#625E6B]">
+                {preferencesTarget.email}
+              </p>
             </div>
-            <CustomerPreferencesPanel
-              customerId={preferencesTarget.customerId}
-              embedded
-            />
+            <button
+              aria-label="Close preferences"
+              className="rounded-lg p-1.5 text-[#625E6B] hover:bg-[#F0EFF2]"
+              onClick={() => setPreferencesTarget(null)}
+              type="button"
+            >
+              <Icon name="x" size={16} />
+            </button>
+          </div>
+          <CustomerPreferencesPanel
+            customerId={preferencesTarget.customerId}
+            embedded
+          />
         </Modal>
       )}
     </main>
